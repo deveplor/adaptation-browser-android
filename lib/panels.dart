@@ -159,7 +159,6 @@ extension Panels on BrowserState {
         'Bookmarks',
         'New tab',
       ], update),
-      toggle('top', 'Address bar on top of websites', update),
       if (!p.private)
         toggle('restore', 'Restore tabs on startup', update, true),
       ListTile(title: const Text('Privacy and permissions'), onTap: privacy),

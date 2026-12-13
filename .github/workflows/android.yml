@@ -12,6 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
+    if: github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Prepare Android release')
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -39,24 +40,32 @@ jobs:
       profile: pixel_6
       size: 1080x2400
       density: 420
-  preview:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Publish Android preview')
-    needs: build
+  distribution:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Prepare Android release')
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    timeout-minutes: 45
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          name: debug-and-reports
-      - name: Publish development APK
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Validate release sources
+        run: |
+          flutter analyze --no-pub
+          flutter test --no-pub --reporter expanded test/widget_test.dart test/toolbar_test.dart
+      - name: Compile for offline signing
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          LOCAL_RELEASE_SIGNING: 'true'
         run: |
           set -euo pipefail
-          cp build/app/outputs/flutter-apk/app-debug.apk Adaptation-preview.apk
-          sha256sum Adaptation-preview.apk > Adaptation-preview.apk.sha256
-          gh release create "preview-$GITHUB_RUN_ID" Adaptation-preview.apk Adaptation-preview.apk.sha256 \
-            --target "$GITHUB_SHA" --prerelease --title "Adaptation Android preview #$GITHUB_RUN_NUMBER" \
-            --notes "Development build signed with a temporary debug certificate. Android may reject in-place installation over another build. Keep your existing data and do not uninstall to resolve a signature mismatch."
+          flutter build apk --release --no-pub --dart-define=REPOSITORY=${{ github.repository }}
+          cp build/app/outputs/flutter-apk/app-release.apk unsigned.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging unsigned.apk > reports/manifest.txt
+          head -1 reports/manifest.txt
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 unsigned.apk
+          sha256sum unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-signing-input
+          path: unsigned.apk
+          retention-days: 1

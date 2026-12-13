@@ -43,7 +43,9 @@ android {
         release {
 
 
-            signingConfig = signingConfigs.getByName("distribution")
+            if (System.getenv("LOCAL_RELEASE_SIGNING") != "true") {
+                signingConfig = signingConfigs.getByName("distribution")
+            }
         }
     }
 }

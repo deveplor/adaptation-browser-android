@@ -149,6 +149,14 @@ open class MainActivity : FlutterActivity() {
                         startActivityForResult(intent,85)
                         pending=result
                     }
+                    "pickSearchImage" -> {
+                        check(pending==null)
+                        val picker = if (Build.VERSION.SDK_INT >= 33)
+                            Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("image/*")
+                        else Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
+                        startActivityForResult(picker,89)
+                        pending=result
+                    }
                     "picture" -> {
                         check(pending==null)
                         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE),82)
@@ -187,7 +195,7 @@ open class MainActivity : FlutterActivity() {
     }
     override fun onActivityResult(code:Int,status:Int,data:Intent?){
         super.onActivityResult(code,status,data)
-        if(code !in 82..88)return
+        if(code !in 82..89)return
         val reply=pending ?: return
         pending=null
         if(code==85){
@@ -242,6 +250,15 @@ open class MainActivity : FlutterActivity() {
                         val scale=maxOf(info.size.width,info.size.height)/1280.0
                         if(scale>1)decoder.setTargetSize(maxOf(1,(info.size.width/scale).toInt()),maxOf(1,(info.size.height/scale).toInt()))
                         decoder.allocator=android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    }
+                    if(code==89){
+                        require(uri.scheme=="content" && contentResolver.getType(uri)?.startsWith("image/")==true)
+                        val buffer=java.io.ByteArrayOutputStream()
+                        check(bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,85,buffer))
+                        val preview=buffer.toByteArray()
+                        bitmap.recycle()
+                        runOnUiThread {reply.success(preview)}
+                        return@Thread
                     }
                     val out=File(filesDir,if(slot==0)"wallpaper.jpg" else "wallpaper_$slot.jpg")
                     out.outputStream().use {bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,90,it)}

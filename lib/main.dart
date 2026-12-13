@@ -10,6 +10,8 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'model.dart';
 import 'landscape.dart';
 part 'home.dart';
+part 'search.dart';
+part 'photo.dart';
 part 'panels.dart';
 part 'private.dart';
 part 'setup.dart';
@@ -115,7 +117,6 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
   Profile get p => widget.profile;
   PageTab get tab => p.tab;
   ColorScheme get palette => Theme.of(context).colorScheme;
-  final address = TextEditingController(), focus = FocusNode();
   FindInteractionController? _finder;
   FindInteractionController get find => _finder ??= FindInteractionController();
   InAppWebViewController? web;
@@ -130,20 +131,16 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
   }
 
   Future<List<Story>>? news;
-  String scope = 'All';
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    address.text = tab.url;
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     timer?.cancel();
-    address.dispose();
-    focus.dispose();
     super.dispose();
   }
 
@@ -190,8 +187,6 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
   }
 
   void switchTo(void Function() action) {
-    focus.unfocus();
-    scope = 'All';
     web = null;
     _finder = null;
     revision++;
@@ -199,7 +194,6 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
     finding = false;
     progress = 100;
     action();
-    address.text = tab.url;
     changed();
   }
 
@@ -217,8 +211,7 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
       toast('Blocked by your privacy or focus settings');
       return;
     }
-    focus.unfocus();
-    address.text = url;
+    if (searchTerm(url) != null) p.visit(url);
     if (web == null || failed) {
       switchTo(() {
         tab.url = url;
@@ -394,7 +387,6 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
         if (alive() && u != null) {
           if (t.url != u.toString()) t.scroll = 0;
           t.url = u.toString();
-          if (!focus.hasFocus) address.text = t.url;
           setState(() {
             failed = false;
             progress = 0;
@@ -405,7 +397,7 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
         if (alive() && u != null && secure(u.toString())) {
           if (t.url != u.toString()) t.scroll = 0;
           t.url = u.toString();
-          if (!focus.hasFocus) address.text = t.url;
+          syncSearchBar(c, t.url);
           changed();
         }
       },
@@ -420,6 +412,7 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
       },
       onLoadStop: (c, u) async {
         if (!alive() || failed || u == null) return;
+        syncSearchBar(c, u.toString());
         p.visit(u.toString());
         progress = 100;
         changed();
@@ -467,271 +460,6 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
     'WhatsApp Web',
   ];
 
-  Widget suggestions() => ListenableBuilder(
-    listenable: Listenable.merge([focus, address]),
-    builder: (_, _) {
-      if (!focus.hasFocus) return const SizedBox.shrink();
-      final q =
-          address.selection.isValid &&
-              address.selection.start == 0 &&
-              address.selection.end == address.text.length
-          ? ''
-          : address.text.trim().toLowerCase();
-      final sources = [
-        'All',
-        'Bookmarks',
-        if (!p.private && !p.flag('erase')) 'History',
-        'Web',
-      ];
-      final selected = sources.contains(scope) ? scope : 'All';
-      final rows = <Widget>[];
-      final seen = <String>{};
-      void result(String label, String target, IconData icon, String source) {
-        rows.add(
-          ListTile(
-            leading: CircleAvatar(
-              radius: 17,
-              backgroundColor: palette.primaryContainer.withValues(alpha: .52),
-              child: Icon(icon, size: 18, color: palette.primary),
-            ),
-            title: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
-            ),
-            subtitle: Text(
-              source,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12),
-            ),
-            trailing: IconButton(
-              tooltip: 'Fill search field',
-              icon: const Icon(Icons.north_west_rounded, size: 18),
-              onPressed: () {
-                address.value = TextEditingValue(
-                  text: target,
-                  selection: TextSelection.collapsed(offset: target.length),
-                );
-                focus.requestFocus();
-              },
-            ),
-            onTap: () => open(target),
-          ),
-        );
-      }
-
-      if (q.isNotEmpty && (selected == 'All' || selected == 'Web')) {
-        result(
-          address.text.trim(),
-          address.text.trim(),
-          Icons.search_rounded,
-          p.engine,
-        );
-      }
-      for (final group in ['Bookmarks', 'History']) {
-        if (!sources.contains(group) ||
-            (selected != 'All' && selected != group))
-          continue;
-        int count = 0;
-        for (final url in p.list(group.toLowerCase()).whereType<String>()) {
-          if (!secure(url) || seen.contains(url)) continue;
-          final label = searchLabel(url);
-          if (!label.toLowerCase().contains(q) &&
-              !url.toLowerCase().contains(q))
-            continue;
-          seen.add(url);
-          result(
-            label,
-            url,
-            group == 'History'
-                ? Icons.history_rounded
-                : Icons.bookmark_outline_rounded,
-            '$group · ${url.substring(8)}',
-          );
-          if (++count >= (selected == 'All' ? 3 : 30)) break;
-        }
-      }
-      if (selected == 'Web' || selected == 'All') {
-        final terms = popular.where(
-          (s) => s.toLowerCase().contains(q) && s.toLowerCase() != q,
-        );
-        if (terms.isNotEmpty) {
-          rows.add(
-            Padding(
-              padding: const EdgeInsets.fromLTRB(18, 10, 8, 6),
-              child: Text(
-                'Popular worldwide',
-                style: Theme.of(
-                  context,
-                ).textTheme.labelMedium?.copyWith(color: palette.primary),
-              ),
-            ),
-          );
-          for (final term in terms) {
-            result(term, term, Icons.trending_up_rounded, p.engine);
-          }
-        }
-      }
-      return TextFieldTapRegion(
-        child: Container(
-          margin: const EdgeInsets.symmetric(vertical: 6),
-          constraints: BoxConstraints(
-            maxHeight:
-                ((MediaQuery.sizeOf(context).height -
-                            MediaQuery.viewInsetsOf(context).bottom) *
-                        .38)
-                    .clamp(0, 330),
-          ),
-          child: Material(
-            color: palette.surfaceContainerLowest,
-            elevation: 4,
-            shadowColor: Colors.black26,
-            borderRadius: BorderRadius.circular(22),
-            clipBehavior: Clip.antiAlias,
-            child: ListView(
-              primary: false,
-              shrinkWrap: true,
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              children: [
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Row(
-                    children: [
-                      for (final name in sources)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: ChoiceChip(
-                            showCheckmark: false,
-                            side: BorderSide.none,
-                            selectedColor: palette.primaryContainer,
-                            backgroundColor: palette.surfaceContainerLow,
-                            shape: const StadiumBorder(),
-                            label: Text(name),
-                            selected: selected == name,
-                            onSelected: (_) {
-                              setState(() => scope = name);
-                              focus.requestFocus();
-                            },
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                if (rows.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: Text('No matching ${selected.toLowerCase()}'),
-                  ),
-                ...rows,
-              ],
-            ),
-          ),
-        ),
-      );
-    },
-  );
-
-  Widget search({bool start = false}) {
-    final below = start || p.flag('top');
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (!below) suggestions(),
-        Container(
-          constraints: const BoxConstraints(minHeight: 54),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: palette.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(32),
-            border: Border.all(
-              color: palette.outlineVariant.withValues(alpha: .45),
-            ),
-          ),
-          child: TextField(
-            controller: address,
-            focusNode: focus,
-            textAlign: TextAlign.center,
-            textAlignVertical: TextAlignVertical.center,
-            scrollPadding: const EdgeInsets.only(bottom: 180),
-            onTapOutside: (_) => focus.unfocus(),
-            textInputAction: TextInputAction.go,
-            keyboardType: TextInputType.url,
-            autocorrect: false,
-            enableSuggestions: false,
-            onTap: () => address.selection = TextSelection(
-              baseOffset: 0,
-              extentOffset: address.text.length,
-            ),
-            onSubmitted: open,
-            decoration: InputDecoration(
-              hintText: 'Search or enter URL',
-              contentPadding: EdgeInsets.zero,
-              isDense: true,
-              prefixIconConstraints: const BoxConstraints.tightFor(
-                width: 48,
-                height: 48,
-              ),
-              suffixIconConstraints: const BoxConstraints.tightFor(
-                width: 48,
-                height: 48,
-              ),
-              filled: false,
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              prefixIcon: Icon(
-                start ? Icons.search_rounded : Icons.lock_outline_rounded,
-                size: 21,
-              ),
-              suffixIcon: start && !p.private
-                  ? ValueListenableBuilder(
-                      valueListenable: address,
-                      builder: (_, value, _) => IconButton(
-                        tooltip: value.text.isEmpty ? 'Voice search' : 'Search',
-                        icon: Icon(
-                          value.text.isEmpty
-                              ? Icons.mic_none_rounded
-                              : Icons.arrow_forward_rounded,
-                          color: palette.primary,
-                        ),
-                        onPressed: () async {
-                          if (value.text.isNotEmpty) {
-                            open(value.text);
-                            return;
-                          }
-                          final text = await native('voice');
-                          if (mounted && text is String && text.isNotEmpty) {
-                            address.text = text;
-                            focus.requestFocus();
-                          }
-                        },
-                      ),
-                    )
-                  : IconButton(
-                      tooltip: start ? 'Search' : 'Reload',
-                      icon: Icon(
-                        start
-                            ? Icons.arrow_forward_rounded
-                            : Icons.refresh_rounded,
-                        color: palette.primary,
-                      ),
-                      onPressed: () => start
-                          ? open(address.text)
-                          : failed
-                          ? switchTo(() {})
-                          : web?.reload(),
-                    ),
-            ),
-          ),
-        ),
-        if (below) suggestions(),
-      ],
-    );
-  }
-
   Widget nav() {
     final options = <String, (IconData, VoidCallback)>{
       'Back': (Icons.arrow_back_rounded, back),
@@ -741,7 +469,10 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
           web?.goForward();
         },
       ),
-      'Home': (Icons.home_rounded, home),
+      'Home': (
+        tab.url.isEmpty ? Icons.home_rounded : Icons.home_outlined,
+        home,
+      ),
       'Bookmarks': (Icons.bookmark_border, () => library('Bookmarks')),
       'New tab': (Icons.add, () => switchTo(() => p.add())),
       'Tabs': (Icons.tab_outlined, grid),
@@ -755,61 +486,68 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
                 (p.index + (d.primaryVelocity! < 0 ? 1 : -1)) % p.tabs.length,
           );
       },
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        decoration: BoxDecoration(
-          color: palette.surfaceContainerLowest,
-          border: Border(
-            top: BorderSide(
-              color: palette.outlineVariant.withValues(alpha: .45),
+      behavior: HitTestBehavior.opaque,
+      child: Material(
+        color: palette.surfaceContainerLowest,
+        elevation: 8,
+        shadowColor: palette.shadow.withValues(alpha: .24),
+        surfaceTintColor: Colors.transparent,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: palette.outlineVariant)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  for (final k in [
+                    'Back',
+                    p.data['nav'] ?? 'Forward',
+                    'Home',
+                    'Tabs',
+                    'Menu',
+                  ])
+                    IconButton(
+                      tooltip: k,
+                      onPressed: options[k]!.$2,
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        foregroundColor: k == 'Home'
+                            ? palette.primary
+                            : palette.onSurface,
+                        backgroundColor: k == 'Home'
+                            ? palette.primaryContainer.withValues(alpha: .65)
+                            : null,
+                      ),
+                      icon: k == 'Tabs'
+                          ? Container(
+                              width: 23,
+                              height: 23,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                border: Border.all(
+                                  color: palette.onSurface,
+                                  width: 1.85,
+                                ),
+                                borderRadius: BorderRadius.circular(7),
+                              ),
+                              child: Text(
+                                p.tabs.length > 99 ? '99+' : '${p.tabs.length}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            )
+                          : Icon(options[k]!.$1, size: 25),
+                    ),
+                ],
+              ),
             ),
           ),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          children: [
-            for (final k in [
-              'Back',
-              p.data['nav'] ?? 'Forward',
-              'Home',
-              'Tabs',
-              'Menu',
-            ])
-              IconButton(
-                tooltip: k,
-                onPressed: options[k]!.$2,
-                style: IconButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                  foregroundColor: k == 'Home' && tab.url.isEmpty
-                      ? palette.primary
-                      : palette.onSurfaceVariant,
-                  backgroundColor: k == 'Home' && tab.url.isEmpty
-                      ? palette.primaryContainer.withValues(alpha: .65)
-                      : null,
-                ),
-                icon: k == 'Tabs'
-                    ? Container(
-                        width: 23,
-                        height: 23,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          border: Border.all(
-                            color: palette.onSurfaceVariant,
-                            width: 1.8,
-                          ),
-                          borderRadius: BorderRadius.circular(7),
-                        ),
-                        child: Text(
-                          p.tabs.length > 99 ? '99+' : '${p.tabs.length}',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      )
-                    : Icon(options[k]!.$1, size: 23),
-              ),
-          ],
         ),
       ),
     );
@@ -817,10 +555,27 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final start = tab.url.isEmpty, top = p.flag('top');
+    final start = tab.url.isEmpty;
+    final engine = resultsEngine(tab.url);
     final bar = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      child: search(),
+      padding: EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: engine == null ? 6 : 10,
+      ),
+      child: engine == null
+          ? _AddressBar(
+              key: ValueKey(tab.url),
+              url: tab.url,
+              onGo: open,
+              onReload: () {
+                if (failed) {
+                  switchTo(() {});
+                } else {
+                  web?.reload();
+                }
+              },
+            )
+          : resultsBar(engine),
     );
     return PopScope(
       canPop: false,
@@ -828,12 +583,12 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
         if (!did) back();
       },
       child: Scaffold(
-        bottomNavigationBar: SafeArea(top: false, child: nav()),
+        bottomNavigationBar: nav(),
         body: SafeArea(
           bottom: false,
           child: Column(
             children: [
-              if (!start && top) bar,
+              SizedBox(child: start ? null : bar),
               if (p.private)
                 Material(
                   color: palette.secondaryContainer,
@@ -914,7 +669,6 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
                       )
                     : website(),
               ),
-              if (!start && !top) bar,
             ],
           ),
         ),

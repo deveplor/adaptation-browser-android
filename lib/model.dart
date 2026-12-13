@@ -254,15 +254,43 @@ List<Story> parseStories(String body, String feedUrl) {
 Future<List<Story>> feed(String url) async =>
     parseStories(await getText(url), url);
 
-String searchLabel(String url) {
-  final uri = Uri.tryParse(url);
-  if (uri == null) return url;
-  if (engines.values.any((engine) => Uri.parse(engine).host == uri.host)) {
-    final term = uri.queryParameters['q'];
-    if (term != null && term.isNotEmpty) return term;
-  }
-  return uri.host.replaceFirst('www.', '');
+// Recognize result URLs only on known HTTPS origins. Never match host suffixes.
+String? resultsEngine(String url) {
+  if (!secure(url)) return null;
+  final u = Uri.parse(url);
+  if (u.port != 443) return null;
+  final path = u.path;
+  return switch (u.host) {
+    'search.brave.com'
+        when path == '/search' ||
+            path == '/images' ||
+            path == '/videos' ||
+            path == '/news' =>
+      'Brave',
+    'google.com' ||
+    'www.google.com' ||
+    'www.google.co.in' ||
+    'google.co.in' when path == '/search' => 'Google',
+    'duckduckgo.com' || 'www.duckduckgo.com' || 'html.duckduckgo.com'
+        when (path == '/' || path == '/html/') &&
+            u.queryParameters.containsKey('q') =>
+      'DuckDuckGo',
+    'perplexity.ai' || 'www.perplexity.ai'
+        when path == '/search' || path.startsWith('/search/') =>
+      'Perplexity',
+    'www.bing.com' || 'bing.com' when path == '/search' => 'Bing',
+    _ => null,
+  };
 }
+
+String? searchTerm(String url) {
+  if (resultsEngine(url) == null) return null;
+  final query = Uri.parse(url).queryParameters['q']?.trim();
+  return query == null || query.isEmpty ? null : query;
+}
+
+String searchLabel(String url) =>
+    searchTerm(url) ?? Uri.tryParse(url)?.host.replaceFirst('www.', '') ?? url;
 
 const repository = String.fromEnvironment(
   'REPOSITORY',

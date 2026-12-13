@@ -158,7 +158,7 @@ extension Home on BrowserState {
                           ],
                         ),
                         const SizedBox(height: 22),
-                        search(start: true),
+                        homeSearch(),
                         const SizedBox(height: 20),
                         if (show('shortcuts'))
                           Wrap(

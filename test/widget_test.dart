@@ -4,6 +4,55 @@ import 'package:browser/model.dart';
 import 'package:browser/main.dart';
 
 void main() {
+  test('result bar is scoped to known HTTPS search origins', () {
+    for (final entry in engines.entries) {
+      final url = entry.value + 'mountain+trails';
+      expect(resultsEngine(url), entry.key);
+      expect(searchTerm(url), 'mountain trails');
+    }
+    expect(
+      resultsEngine('https://www.google.com.example.org/search?q=x'),
+      isNull,
+    );
+    expect(resultsEngine('https://www.google.com/accounts?q=x'), isNull);
+    expect(
+      resultsEngine('https://www.perplexity.ai/search/thread'),
+      'Perplexity',
+    );
+    expect(resultsEngine('http://duckduckgo.com/?q=x'), isNull);
+  });
+  testWidgets('private search hides history and submits a typed query', (
+    tester,
+  ) async {
+    String? submitted;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              submitted = await Navigator.push<String>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) =>
+                      SearchPage(profile: Profile(true), current: ''),
+                ),
+              );
+            },
+            child: const Text('Open search'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open search'));
+    await tester.pumpAndSettle();
+    expect(find.text('History'), findsNothing);
+    expect(find.text('Searches'), findsNothing);
+    expect(find.text('Bookmarks'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'northern lights');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(submitted, resolve('northern lights', 'Brave'));
+  });
   test('import merges HTTPS links and supported preferences only', () {
     final p = Profile(false, {
       'bookmarks': ['https://keep.example'],
@@ -136,7 +185,7 @@ void main() {
         if (m == 'Discover') {
           expect(find.text('Enable news'), findsOneWidget);
           expect(find.text('Explore without limits.'), findsOneWidget);
-          await tester.tap(find.byType(TextField));
+          await tester.tap(find.text('Search or enter URL'));
           await tester.pumpAndSettle();
           expect(find.text('Popular worldwide'), findsOneWidget);
           await tester.enterText(find.byType(TextField), 'ama');
@@ -149,7 +198,7 @@ void main() {
           expect(find.text('blue sky'), findsOneWidget);
           expect(find.text('blue.example.org'), findsOneWidget);
           await tester.enterText(find.byType(TextField), '');
-          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pageBack();
           await tester.pumpAndSettle();
         }
         expect(tester.takeException(), isNull);
