@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: ['**']
-    paths: ['lib/**','assets/**','android/**','test/**','integration_test/**','test_driver/**','tool/**','pubspec.*','analysis_options.yaml','.github/**']
+    paths: ['lib/**','assets/**','android/**','test/**','integration_test/**','test_driver/**','tool/**','pubspec.*','analysis_options.yaml','.github/actions/**','.github/workflows/android.yml','.github/workflows/device.yml']
   pull_request:
     paths: ['lib/**','assets/**','android/**','test/**','integration_test/**','test_driver/**','tool/**','pubspec.*','analysis_options.yaml','.github/**']
 permissions:

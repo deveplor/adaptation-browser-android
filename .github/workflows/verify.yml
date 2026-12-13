@@ -1,0 +1,29 @@
+name: Verify stable Android download
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/verify.yml']
+permissions:
+  contents: read
+jobs:
+  verify-published:
+    if: github.event_name != 'release' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify public APK checksum and signing certificate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$TAG" ]]; then TAG=$(gh release view --json tagName --jq .tagName); fi
+          gh release download "$TAG" -p Adaptation.apk -p Adaptation.apk.sha256
+          sha256sum Adaptation.apk | diff --strip-trailing-cr - Adaptation.apk.sha256
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs Adaptation.apk > signature.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: ce3d2a86e11ce7893a2e8a008f38b482a06b889fce1aeec37ae584d0a3df0df5' signature.txt
