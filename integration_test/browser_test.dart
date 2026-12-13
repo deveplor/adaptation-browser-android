@@ -5,18 +5,20 @@ import 'package:browser/main.dart' as app;
 import 'package:browser/model.dart';
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('Android journey', (tester) async {
     await app.main();
     await tester.pumpAndSettle();
     final state = tester.state<app.BrowserState>(find.byType(app.Browser));
-    await binding.convertFlutterSurfaceToImage();
     Future<void> shot(String name) async {
       await tester.pumpAndSettle();
-      await binding.takeScreenshot(name);
+      // Let adb capture the composed display, including native WebView layers.
+      debugPrint('CAPTURE_SCREEN=$name');
+      await tester.pump(const Duration(seconds: 2));
     }
 
     Future<void> tap(Finder f) async {
+      debugPrint('Tapping $f');
       await tester.ensureVisible(f.first);
       await tester.tap(f.first);
       await tester.pumpAndSettle();
@@ -74,6 +76,13 @@ void main() {
     expect(state.p.list('bookmarks'), isNotEmpty);
     await tap(find.byTooltip('Menu'));
     await tap(find.text('Reader'));
+    for (
+      int i = 0;
+      i < 50 && find.byType(SelectableText).evaluate().isEmpty;
+      i++
+    ) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
     await shot('07-reader');
     expect(find.byType(SelectableText), findsOneWidget);
     await close();
@@ -83,5 +92,5 @@ void main() {
     private.visit('https://example.com');
     expect(private.encode(), isNull);
     expect(await device.invokeMethod('private'), false);
-  });
+  }, timeout: const Timeout(Duration(minutes: 3)));
 }
