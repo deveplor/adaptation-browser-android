@@ -142,6 +142,24 @@ extension Panels on BrowserState {
       ListTile(title: const Text('Privacy and permissions'), onTap: privacy),
       ListTile(title: const Text('Share a file'), onTap: () => native('file')),
       ListTile(title: const Text('Check for updates'), onTap: updates),
+      ListTile(
+        title: const Text('About Adaptation'),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () async {
+          final version = await native('version');
+          if (!mounted) return;
+          showAboutDialog(
+            context: context,
+            applicationName: 'Adaptation',
+            applicationVersion: version ?? '1.0.0.0',
+            applicationIcon: const CustomPaint(
+              size: Size.square(44),
+              painter: Mark(),
+            ),
+            children: [const Text('Explore without limits.')],
+          );
+        },
+      ),
     ],
   );
   void customize() => panel(

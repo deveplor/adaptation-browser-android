@@ -47,6 +47,18 @@ void main() {
         await tester.pumpWidget(Adaptation(p, {}));
         await tester.pumpAndSettle();
         expect(find.text('Search or enter URL'), findsOneWidget);
+        if (m == 'Discover') {
+          expect(find.text('Explore without limits.'), findsOneWidget);
+          await tester.tap(find.byType(TextField));
+          await tester.pumpAndSettle();
+          expect(find.text('Popular worldwide'), findsOneWidget);
+          await tester.enterText(find.byType(TextField), 'ama');
+          await tester.pumpAndSettle();
+          expect(find.text('Amazon'), findsOneWidget);
+          await tester.enterText(find.byType(TextField), '');
+          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pumpAndSettle();
+        }
         expect(tester.takeException(), isNull);
       }
       await tester.tap(find.byTooltip('Tabs'));

@@ -131,7 +131,10 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
       save();
       web?.pause();
     }
-    if (state == AppLifecycleState.resumed) web?.resume();
+    if (state == AppLifecycleState.resumed) {
+      web?.resume();
+      if (mounted && tab.url.isEmpty) setState(() {});
+    }
   }
 
   void save() {
@@ -411,50 +414,145 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
     );
   }
 
-  Widget search({bool start = false}) => Container(
-    height: 58,
-    decoration: BoxDecoration(
-      color: palette.surfaceContainerLowest,
-      borderRadius: BorderRadius.circular(32),
-      border: Border.all(color: palette.outlineVariant.withValues(alpha: .45)),
-    ),
-    child: TextField(
-      controller: address,
-      focusNode: focus,
-      textInputAction: TextInputAction.go,
-      keyboardType: TextInputType.url,
-      autocorrect: false,
-      enableSuggestions: false,
-      onTap: () => address.selection = TextSelection(
-        baseOffset: 0,
-        extentOffset: address.text.length,
-      ),
-      onSubmitted: open,
-      decoration: InputDecoration(
-        hintText: 'Search or enter URL',
-        filled: false,
-        border: InputBorder.none,
-        enabledBorder: InputBorder.none,
-        focusedBorder: InputBorder.none,
-        prefixIcon: Icon(
-          start ? Icons.search_rounded : Icons.lock_outline_rounded,
-          size: 21,
-        ),
-        suffixIcon: IconButton(
-          tooltip: start ? 'Search' : 'Reload',
-          icon: Icon(
-            start ? Icons.arrow_forward_rounded : Icons.refresh_rounded,
-            color: palette.primary,
+  // Global Google query highlights, July 2025 to June 2026.
+  // https://wearesocial.com/wp-content/uploads/2026/10/Digital-2027-Global-Overview.pdf#page=160
+  static const popular = [
+    'YouTube',
+    'Amazon',
+    'Facebook',
+    'Translate',
+    'Instagram',
+    'WhatsApp Web',
+  ];
+
+  Widget suggestions() => ListenableBuilder(
+    listenable: Listenable.merge([focus, address]),
+    builder: (_, _) {
+      if (!focus.hasFocus) return const SizedBox.shrink();
+      final q =
+          address.selection.isValid &&
+              address.selection.start == 0 &&
+              address.selection.end == address.text.length
+          ? ''
+          : address.text.trim().toLowerCase();
+      final matches = popular
+          .where((s) => s.toLowerCase().contains(q))
+          .toList();
+      if (matches.isEmpty) return const SizedBox.shrink();
+      return TextFieldTapRegion(
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 6),
+          constraints: BoxConstraints(
+            maxHeight:
+                (MediaQuery.sizeOf(context).height -
+                    MediaQuery.viewInsetsOf(context).bottom) *
+                .34,
           ),
-          onPressed: () => start
-              ? open(address.text)
-              : failed
-              ? switchTo(() {})
-              : web?.reload(),
+          child: Material(
+            color: palette.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(22),
+            clipBehavior: Clip.antiAlias,
+            child: ListView(
+              shrinkWrap: true,
+              padding: EdgeInsets.zero,
+              primary: false,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 12, 12, 4),
+                  child: Text(
+                    'Popular worldwide',
+                    style: Theme.of(
+                      context,
+                    ).textTheme.labelMedium?.copyWith(color: palette.primary),
+                  ),
+                ),
+                for (final term in matches)
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.trending_up_rounded),
+                    title: Text(term),
+                    onTap: () => open(term),
+                  ),
+              ],
+            ),
+          ),
         ),
-      ),
-    ),
+      );
+    },
   );
+
+  Widget search({bool start = false}) {
+    final below = start || p.flag('top');
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (!below) suggestions(),
+        Container(
+          constraints: const BoxConstraints(minHeight: 54),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: palette.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(32),
+            border: Border.all(
+              color: palette.outlineVariant.withValues(alpha: .45),
+            ),
+          ),
+          child: TextField(
+            controller: address,
+            focusNode: focus,
+            textAlign: TextAlign.center,
+            textAlignVertical: TextAlignVertical.center,
+            scrollPadding: const EdgeInsets.only(bottom: 180),
+            onTapOutside: (_) => focus.unfocus(),
+            textInputAction: TextInputAction.go,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            enableSuggestions: false,
+            onTap: () => address.selection = TextSelection(
+              baseOffset: 0,
+              extentOffset: address.text.length,
+            ),
+            onSubmitted: open,
+            decoration: InputDecoration(
+              hintText: 'Search or enter URL',
+              contentPadding: EdgeInsets.zero,
+              isDense: true,
+              prefixIconConstraints: const BoxConstraints.tightFor(
+                width: 48,
+                height: 48,
+              ),
+              suffixIconConstraints: const BoxConstraints.tightFor(
+                width: 48,
+                height: 48,
+              ),
+              filled: false,
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              prefixIcon: Icon(
+                start ? Icons.search_rounded : Icons.lock_outline_rounded,
+                size: 21,
+              ),
+              suffixIcon: IconButton(
+                tooltip: start ? 'Search' : 'Reload',
+                icon: Icon(
+                  start ? Icons.arrow_forward_rounded : Icons.refresh_rounded,
+                  color: palette.primary,
+                ),
+                onPressed: () => start
+                    ? open(address.text)
+                    : failed
+                    ? switchTo(() {})
+                    : web?.reload(),
+              ),
+            ),
+          ),
+        ),
+        if (below) suggestions(),
+      ],
+    );
+  }
+
   Widget nav() {
     final options = <String, (IconData, VoidCallback)>{
       'Back': (Icons.arrow_back_rounded, back),
