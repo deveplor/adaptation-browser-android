@@ -58,7 +58,7 @@ jobs:
           LOCAL_RELEASE_SIGNING: 'true'
         run: |
           set -euo pipefail
-          flutter build apk --release --no-pub --dart-define=REPOSITORY=${{ github.repository }}
+          flutter build apk --release --dart-define=REPOSITORY=${{ github.repository }}
           cp build/app/outputs/flutter-apk/app-release.apk unsigned.apk
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging unsigned.apk > reports/manifest.txt
           head -1 reports/manifest.txt

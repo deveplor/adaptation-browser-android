@@ -42,7 +42,7 @@ jobs:
           trap 'rm -f "$KEYSTORE_PATH"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           unset KEYSTORE_BASE64
-          flutter build apk --release --no-pub --dart-define=REPOSITORY="$GITHUB_REPOSITORY"
+          flutter build apk --release --dart-define=REPOSITORY="$GITHUB_REPOSITORY"
           cp build/app/outputs/flutter-apk/app-release.apk Adaptation.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs Adaptation.apk > reports/signature.txt
           test -n "$EXPECTED_CERT"
