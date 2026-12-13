@@ -100,6 +100,8 @@ class PageTab {
 class Profile {
   Profile(this.private, [Map<String, dynamic>? saved])
     : data = private ? {} : saved ?? {} {
+    final oldFeed = data.remove('rss');
+    if (oldFeed != null && oldFeed != worldFeed) data['news'] = false;
     data.putIfAbsent('shortcuts', () => Map.of(defaults));
     for (final t in data['tabs'] ?? []) {
       if (t['url'] == '' || secure(t['url']))

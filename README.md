@@ -12,7 +12,7 @@ A standalone Flutter and Material 3 browser for Android 10 (API 29) and newer. T
 
 ## Using the browser
 
-- Minimal is the default. Use the sparkles to choose Discover, Productivity, Student, Developer or Custom. RSS requires explicit activation and a user-provided HTTPS RSS 2.0 feed. No news request is made by default. Tap the landscape for native desktop wallpapers or a personal photo. Long press a shortcut to remove it.
+- Minimal is the default. Use the sparkles to choose Discover, Productivity, Student, Developer or Custom. BBC World News is the sole optional news source. Enable it in Discover. Private windows never fetch the feed. No news request is made by default. Tap the landscape for native desktop wallpapers or a personal photo. Long press a shortcut to remove it.
 - Settings controls system, light, dark and AMOLED appearance, search engine, top/bottom website bar, secondary navigation action and tab restoration. Home keeps its search field under the greeting. Swipe the bottom controls to switch tabs. In the tab grid use the folder icon to create or join a named group.
 - The menu includes bookmarks, history, desktop mode, find, text reader, sharing and Android Downloads. Reader extracts the main document's article/main text or body. It cannot reconstruct every page. Downloads require direct HTTPS links, user confirmation and Android DownloadManager. Authenticated, blob, DRM and POST downloads may fail. Exported files remain on disk even from private windows.
 - The shield shows counts for requests actually intercepted and denied by the desktop-derived domain rules or Study focus list. This is not a total of unique trackers. WebView may not expose redirects, service workers, first-party ads or every request. HTTPS is required. The app does not override TLS errors. Android Safe Browsing depends on the installed provider.
@@ -35,6 +35,12 @@ Run **Signed Android release** manually on main for a signed artifact without pu
 
 **Settings ? Check for updates** contacts GitHub Releases only on request. The repository is injected by CI via REPOSITORY. The app checks stable versions, shows notes, requires a GitHub-provided SHA-256 asset digest and byte count, then checks the APK ID, higher build code and signing identity before writing to the chosen document. Install manually using Android's installer. A missing digest, different signer, debug installation or unavailable release can prevent updating. Never disable Android signature checks.
 
+## Preview builds and private windows
+
+On main, a push with a commit message beginning with `Publish Android preview` publishes the debug APK and checksum as a prerelease after the build. Preview certificates may change on every run. For in-place updates keep the application ID and signing key fixed, and increase both the version and build number for each stable release. Never uninstall to fix a signature mismatch if you need to preserve local data. Settings > Bookmarks and history backup saves a plain JSON document. Keep it private. Import merges links, with a 500-entry history limit. A previous version lacking this option cannot export a full backup through this feature.
+
+Incognito > Protection offers a cover, idle timeout, session PIN, close on idle, permission denial, script controls and optional viewport sizing. The PIN digest lives only in memory. Session downloads use up to 16 MB of RAM and do not forward cookies. Exported copies persist. The optional WebView SOCKS route needs a compatible provider and running proxy, selected before browsing. No Tor client is included. Do not rely on it for anonymity or for routing device DNS, WebRTC, external apps or OS traffic. Desktop DNS enforcement, QUIC and UDP policies, request-header masking and universal timezone masking are unavailable. Android screen capture protection is best effort.
+
 ## Verification and manual acceptance
 
 Local optional commands from this directory are flutter pub get, flutter analyze, flutter test and flutter build apk --debug. Run bash tool/device.sh 1080x2400 420 on a disposable connected emulator with adb. The test driver captures key screens. PREVIEW_FONT can point to a local TrueType font for widget previews in build/previews. Widget renders are not emulator screenshots.
@@ -44,6 +50,6 @@ Before distributing, verify on an actual Android phone and tablet:
 1. Navigate between two HTTPS pages, go back/forward, search, find text, read an article, create groups and reopen after a cold start. Test airplane mode, an invalid certificate and interrupted downloads.
 2. Bookmark a page, import/export a list, save a small public file and confirm its bytes in Downloads. Test sign-in and Android Autofill with disposable credentials.
 3. Deny and grant camera/mic on a trusted HTTPS test page, reset the rule and check OS denial. Check a known blocked resource and the counter. Compare cookies across normal and private windows, close private and reopen. Verify normal cookies survive and private ones do not.
-4. Test all themes, rotate, change font scale, test RSS off/on, photo cancellation, notes and focus blocking. Inspect screenshots, crashes and memory-pressure behavior. Exercise signed update acceptance and rejection with disposable release builds.
+4. Test all themes, rotate, change font scale, test BBC News off/on, photo cancellation, notes and focus blocking. Inspect screenshots, crashes and memory-pressure behavior. Exercise signed update acceptance and rejection with disposable release builds.
 
 Main code lives in lib/. Android bridges and the reused C renderer live under android/app/src/main/. The included tracker list and renderer are local snapshots, so CI never needs the desktop source.

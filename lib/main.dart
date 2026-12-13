@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data' show BytesBuilder;
+import 'dart:math' show Random;
+import 'package:crypto/crypto.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -8,6 +11,7 @@ import 'model.dart';
 import 'landscape.dart';
 part 'home.dart';
 part 'panels.dart';
+part 'private.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -68,6 +72,9 @@ class Adaptation extends StatelessWidget {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
         title: 'Adaptation',
+        builder: (_, child) => profile.private
+            ? PrivateGuard(key: privateGuard, child: child!)
+            : child!,
         theme: style(Brightness.light),
         darkTheme: style(Brightness.dark),
         themeMode: theme == 'System'
@@ -181,6 +188,13 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
   }
 
   void open(String value) {
+    if (p.private) {
+      if (['Failed', 'Connecting'].contains(p.data['route'])) {
+        toast('Proxy unavailable. Close this session to reset.');
+        return;
+      }
+      p.data['visited'] = true;
+    }
     final url = resolve(value, p.engine);
     if (url.isEmpty) return;
     if (blocked(Uri.parse(url).host)) {
@@ -251,7 +265,8 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
       resources: req.resources,
       action: PermissionResponseAction.DENY,
     );
-    if (c != web ||
+    if ((p.private && p.flag('deny', true)) ||
+        c != web ||
         !secure(origin) ||
         !secure(tab.url) ||
         Uri.parse(origin).origin != Uri.tryParse(tab.url)?.origin)
@@ -315,6 +330,7 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
         javaScriptCanOpenWindowsAutomatically: false,
         geolocationEnabled: false,
         cacheEnabled: !p.private,
+        javaScriptEnabled: !p.flag('noScript'),
         incognito: p.private,
         preferredContentMode: t.desktop
             ? UserPreferredContentMode.DESKTOP
@@ -400,15 +416,21 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
       },
       onDownloadStartRequest: (c, r) async {
         final u = r.url.toString();
+        if (p.private && p.data['route'] != null) {
+          toast('Downloads unavailable with a proxy');
+          return;
+        }
         if (!alive() || !secure(u)) {
           toast('Requires a direct HTTPS download');
           return;
         }
-        if (await choose(
-              'Save to Android Downloads? Files remain on this device.',
-              ['Save', 'Cancel'],
-            ) ==
-            'Save') {
+        final choice = await choose(
+          'Android Downloads remain after this session.',
+          [if (p.private) 'Keep in memory', 'Save', 'Cancel'],
+        );
+        if (choice == 'Keep in memory') {
+          await keepTemporary(u);
+        } else if (choice == 'Save') {
           final id = await native('download', u);
           if (id != null) toast('Download queued');
         }
@@ -449,12 +471,16 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
       void result(String label, String target, IconData icon, String source) {
         rows.add(
           ListTile(
-            leading: Icon(icon, size: 20, color: palette.primary),
+            leading: CircleAvatar(
+              radius: 17,
+              backgroundColor: palette.primaryContainer.withValues(alpha: .52),
+              child: Icon(icon, size: 18, color: palette.primary),
+            ),
             title: Text(
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 15),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
             ),
             subtitle: Text(
               source,
@@ -542,7 +568,7 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
           ),
           child: Material(
             color: palette.surfaceContainerLowest,
-            elevation: 2,
+            elevation: 4,
             shadowColor: Colors.black26,
             borderRadius: BorderRadius.circular(22),
             clipBehavior: Clip.antiAlias,
@@ -561,6 +587,10 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
                           padding: const EdgeInsets.only(right: 6),
                           child: ChoiceChip(
                             showCheckmark: false,
+                            side: BorderSide.none,
+                            selectedColor: palette.primaryContainer,
+                            backgroundColor: palette.surfaceContainerLow,
+                            shape: const StadiumBorder(),
                             label: Text(name),
                             selected: selected == name,
                             onSelected: (_) {
@@ -693,7 +723,7 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
           web?.goForward();
         },
       ),
-      'Home': (Icons.home_outlined, home),
+      'Home': (Icons.home_rounded, home),
       'Bookmarks': (Icons.bookmark_border, () => library('Bookmarks')),
       'New tab': (Icons.add, () => switchTo(() => p.add())),
       'Tabs': (Icons.tab_outlined, grid),
@@ -707,8 +737,16 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
                 (p.index + (d.primaryVelocity! < 0 ? 1 : -1)) % p.tabs.length,
           );
       },
-      child: ColoredBox(
-        color: palette.surfaceContainerLowest,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        decoration: BoxDecoration(
+          color: palette.surfaceContainerLowest,
+          border: Border(
+            top: BorderSide(
+              color: palette.outlineVariant.withValues(alpha: .45),
+            ),
+          ),
+        ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
@@ -722,17 +760,36 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
               IconButton(
                 tooltip: k,
                 onPressed: options[k]!.$2,
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  foregroundColor: k == 'Home' && tab.url.isEmpty
+                      ? palette.primary
+                      : palette.onSurfaceVariant,
+                  backgroundColor: k == 'Home' && tab.url.isEmpty
+                      ? palette.primaryContainer.withValues(alpha: .65)
+                      : null,
+                ),
                 icon: k == 'Tabs'
-                    ? Badge(
-                        label: Text('${p.tabs.length}'),
-                        child: const Icon(Icons.tab_outlined),
+                    ? Container(
+                        width: 23,
+                        height: 23,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          border: Border.all(
+                            color: palette.onSurfaceVariant,
+                            width: 1.8,
+                          ),
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                        child: Text(
+                          p.tabs.length > 99 ? '99+' : '${p.tabs.length}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       )
-                    : Icon(
-                        options[k]!.$1,
-                        color: k == 'Home' && tab.url.isEmpty
-                            ? palette.primary
-                            : null,
-                      ),
+                    : Icon(options[k]!.$1, size: 23),
               ),
           ],
         ),
@@ -760,13 +817,28 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
             children: [
               if (!start && top) bar,
               if (p.private)
-                Container(
-                  width: double.infinity,
+                Material(
                   color: palette.secondaryContainer,
-                  child: TextButton.icon(
-                    onPressed: () => native('exit'),
-                    icon: const Icon(Icons.visibility_off_outlined),
-                    label: const Text('Private session  |  Close all'),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextButton.icon(
+                          onPressed: protection,
+                          icon: const Icon(Icons.shield_outlined),
+                          label: const Text('Protection'),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Cover',
+                        onPressed: () => privateGuard.currentState?.cover(),
+                        icon: const Icon(Icons.visibility_off_rounded),
+                      ),
+                      IconButton(
+                        tooltip: 'Close private session',
+                        onPressed: () => native('exit'),
+                        icon: const Icon(Icons.close_rounded),
+                      ),
+                    ],
                   ),
                 ),
               if (finding)
@@ -808,6 +880,19 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
                           icon: const Icon(Icons.refresh),
                           label: const Text('Page unavailable - Retry'),
                         ),
+                      )
+                    : p.private && p.flag('letterbox')
+                    ? LayoutBuilder(
+                        builder: (_, box) {
+                          final w = box.maxWidth, h = box.maxHeight;
+                          return Center(
+                            child: SizedBox(
+                              width: w < 200 ? w : (w ~/ 200) * 200.0,
+                              height: h < 100 ? h : (h ~/ 100) * 100.0,
+                              child: website(),
+                            ),
+                          );
+                        },
                       )
                     : website(),
               ),

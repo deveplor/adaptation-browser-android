@@ -4,6 +4,20 @@ import 'package:browser/model.dart';
 import 'package:browser/main.dart';
 
 void main() {
+  testWidgets('private cover keeps navigation hidden until unlocked', (
+    tester,
+  ) async {
+    await tester.pumpWidget(Adaptation(Profile(true), {}));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Cover'));
+    await tester.pumpAndSettle();
+    expect(find.text('Private session covered'), findsOneWidget);
+    expect(find.byTooltip('Tabs'), findsNothing);
+    await tester.tap(find.text('Resume'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Tabs'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
   test(
     'news cards reject duplicate and insecure links and unrelated image hosts',
     () {

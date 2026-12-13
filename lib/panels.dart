@@ -141,7 +141,14 @@ extension Panels on BrowserState {
         toggle('restore', 'Restore tabs on startup', update, true),
       ListTile(title: const Text('Privacy and permissions'), onTap: privacy),
       ListTile(title: const Text('Share a file'), onTap: () => native('file')),
-      ListTile(title: const Text('Check for updates'), onTap: updates),
+      if (!p.private) ...[
+        ListTile(
+          leading: const Icon(Icons.folder_copy_outlined),
+          title: const Text('Bookmarks and history backup'),
+          onTap: backup,
+        ),
+        ListTile(title: const Text('Check for updates'), onTap: updates),
+      ],
       ListTile(
         title: const Text('About Adaptation'),
         trailing: const Icon(Icons.chevron_right_rounded),
@@ -170,22 +177,12 @@ extension Panels on BrowserState {
       if (p.mode == 'Custom')
         for (final k in ['shortcuts', 'privacy', 'notes', 'tasks', 'recent'])
           toggle('show_$k', k[0].toUpperCase() + k.substring(1), update, true),
-      if (p.mode == 'Discover' || p.mode == 'Custom')
+      if (!p.private && (p.mode == 'Discover' || p.mode == 'Custom'))
         SwitchListTile(
-          title: const Text('RSS news'),
-          subtitle: Text(p.data['rss'] ?? 'Choose an HTTPS feed'),
+          title: const Text('BBC World News'),
+          subtitle: const Text('Headlines and images from BBC News'),
           value: p.flag('news'),
-          onChanged: (x) async {
-            if (x) {
-              final s = await input('RSS feed URL', p.data['rss'] ?? worldFeed);
-              if (s == null) return;
-              if (!secure(s)) {
-                toast('Choose a secure HTTPS feed');
-                return;
-              }
-              p.data['rss'] = s;
-              news = null;
-            }
+          onChanged: (x) {
             news = null;
             p.data['news'] = x;
             update();
@@ -498,11 +495,53 @@ extension Panels on BrowserState {
       case 'Desktop site':
         switchTo(() => tab.desktop = !tab.desktop);
       case 'Downloads':
-        await native('downloads');
+        if (p.private) {
+          sessionDownloads();
+        } else {
+          await native('downloads');
+        }
       case 'Settings':
         settings();
       case 'Privacy':
         privacy();
+    }
+  }
+
+  Future<void> backup() async {
+    final action = await choose('Bookmarks and history · plain text file', [
+      'Save a private copy',
+      'Merge from file',
+    ]);
+    if (action == null || p.private) return;
+    if (action == 'Save a private copy') {
+      final done = await native(
+        'backup',
+        jsonEncode({
+          for (final key in ['bookmarks', 'history']) key: p.list(key),
+        }),
+      );
+      if (done == true) toast('Backup saved');
+      return;
+    }
+    final raw = await native('restore');
+    if (raw is! String) return;
+    try {
+      final data = jsonDecode(raw) as Map;
+      final imported = {
+        for (final k in ['bookmarks', 'history'])
+          k: (data[k] as List).whereType<String>().where(secure).toList(),
+      };
+      for (final k in imported.keys) {
+        if (k == 'history' && p.flag('erase')) continue;
+        p.data[k] = {
+          ...p.list(k),
+          ...imported[k]!,
+        }.take(k == 'history' ? 500 : 10000).toList();
+      }
+      changed();
+      toast('Links merged');
+    } catch (_) {
+      toast('Invalid backup file');
     }
   }
 

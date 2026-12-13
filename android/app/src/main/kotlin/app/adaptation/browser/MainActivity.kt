@@ -41,6 +41,7 @@ class PrivateActivity : MainActivity() {
 
 open class MainActivity : FlutterActivity() {
     private var pending: MethodChannel.Result? = null
+    private var backupText: String? = null
     private val secret get() = this is PrivateActivity
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
@@ -69,6 +70,23 @@ open class MainActivity : FlutterActivity() {
                     "file" -> {
                         check(pending==null)
                         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),83)
+                        pending=result
+                    }
+                    "saveCopy" -> {
+                        check(secret && pending==null)
+                        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream")
+                            .putExtra(Intent.EXTRA_TITLE,"download.bin"),88)
+                        backupText=arg
+                        pending=result
+                    }
+                    "backup", "restore" -> {
+                        check(!secret && pending==null)
+                        val save = call.method=="backup"
+                        val picker=Intent(if(save) Intent.ACTION_CREATE_DOCUMENT else Intent.ACTION_OPEN_DOCUMENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
+                        if(save)picker.putExtra(Intent.EXTRA_TITLE,"Adaptation-links.json")
+                        startActivityForResult(picker,if(save)86 else 87)
+                        backupText=if(save)arg else null
                         pending=result
                     }
                     "voice" -> {
@@ -116,13 +134,15 @@ open class MainActivity : FlutterActivity() {
     }
     override fun onActivityResult(code:Int,status:Int,data:Intent?){
         super.onActivityResult(code,status,data)
-        if(code !in 82..85)return
+        if(code !in 82..88)return
         val reply=pending ?: return
         pending=null
         if(code==85){
             reply.success(if(status==RESULT_OK) data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() else null)
             return
         }
+        val payload=backupText
+        backupText=null
         val uri=data?.data
         if(status!=RESULT_OK || uri==null){reply.success(null);return}
         if(code==83){
@@ -135,7 +155,27 @@ open class MainActivity : FlutterActivity() {
         Thread {
             try {
                 val file=File(cacheDir,"verified.apk")
-                if(code==84){
+                if(code==88){
+                    val bytes=android.util.Base64.decode(requireNotNull(payload),android.util.Base64.DEFAULT)
+                    requireNotNull(contentResolver.openOutputStream(uri,"wt")).use {it.write(bytes)}
+                    runOnUiThread {reply.success(true)}
+                }else if(code==86){
+                    requireNotNull(contentResolver.openOutputStream(uri,"wt")).use { it.write(requireNotNull(payload).toByteArray()) }
+                    runOnUiThread {reply.success(true)}
+                }else if(code==87){
+                    val text=requireNotNull(contentResolver.openInputStream(uri)).bufferedReader().use { stream ->
+                        val buf=CharArray(8192)
+                        val result=StringBuilder()
+                        while(true){
+                            val amount=stream.read(buf)
+                            if(amount<0)break
+                            require(result.length+amount<=8000000)
+                            result.append(buf,0,amount)
+                        }
+                        result.toString()
+                    }
+                    runOnUiThread {reply.success(text)}
+                }else if(code==84){
                     val info=packageManager.getPackageArchiveInfo(file.absolutePath,android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
                     val own=packageManager.getPackageInfo(packageName,android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
                     require(info!=null && info.packageName==packageName && info.longVersionCode>own.longVersionCode)

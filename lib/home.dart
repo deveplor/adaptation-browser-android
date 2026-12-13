@@ -5,26 +5,25 @@ class Mark extends CustomPainter {
   @override
   void paint(Canvas c, Size s) {
     c.scale(s.width / 24, s.height / 24);
-    final ink = Paint()
-      ..color = const Color(0xff6385f7)
-      ..style = PaintingStyle.stroke
-      ..strokeJoin = StrokeJoin.round
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = 2.5;
-    c.drawCircle(const Offset(12, 12), 10.5, ink);
     c.drawPath(
       Path()
-        ..moveTo(5, 17)
-        ..lineTo(12, 4)
-        ..lineTo(19, 17)
-        ..moveTo(8, 12)
-        ..lineTo(16, 12),
-      ink..strokeWidth = 2,
+        ..moveTo(1, 21)
+        ..lineTo(10, 3)
+        ..lineTo(14, 3)
+        ..lineTo(23, 21)
+        ..lineTo(17, 21)
+        ..lineTo(12, 10)
+        ..lineTo(7, 21)
+        ..close(),
+      Paint()..color = const Color(0xff526afa),
     );
-    c.drawCircle(
-      const Offset(19, 17),
-      2,
-      Paint()..color = const Color(0xff9166eb),
+    c.drawPath(
+      Path()
+        ..moveTo(9, 21)
+        ..lineTo(12, 15)
+        ..lineTo(15, 21)
+        ..close(),
+      Paint()..color = const Color(0xff45bb98),
     );
   }
 
@@ -70,7 +69,7 @@ extension Home on BrowserState {
                           tooltip: 'Privacy',
                           onPressed: privacy,
                           icon: Icon(
-                            Icons.verified_user_outlined,
+                            Icons.shield_outlined,
                             color: palette.primary,
                             size: 21,
                           ),
@@ -80,7 +79,7 @@ extension Home on BrowserState {
                           tooltip: 'Customize',
                           onPressed: customize,
                           icon: Icon(
-                            Icons.auto_awesome_outlined,
+                            Icons.auto_awesome_rounded,
                             color: palette.primary,
                             size: 21,
                           ),
@@ -88,7 +87,7 @@ extension Home on BrowserState {
                         IconButton(
                           tooltip: 'Settings',
                           onPressed: settings,
-                          icon: const Icon(Icons.settings_outlined, size: 21),
+                          icon: const Icon(Icons.settings_rounded, size: 21),
                         ),
                       ],
                     ),
@@ -176,7 +175,7 @@ extension Home on BrowserState {
                           ),
                         ),
                       ),
-                    if (discover) ...[
+                    if (discover && !p.private) ...[
                       const Divider(height: 40),
                       Row(
                         children: [
@@ -192,7 +191,7 @@ extension Home on BrowserState {
                           ),
                         ],
                       ),
-                      if (!p.flag('news') || p.data['rss'] == null)
+                      if (!p.flag('news'))
                         Card.filled(
                           child: Padding(
                             padding: const EdgeInsets.all(18),
@@ -200,7 +199,7 @@ extension Home on BrowserState {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 const Text(
-                                  'World headlines',
+                                  'BBC World News',
                                   style: TextStyle(
                                     fontWeight: FontWeight.bold,
                                     fontSize: 19,
@@ -215,15 +214,10 @@ extension Home on BrowserState {
                                   icon: const Icon(Icons.newspaper_rounded),
                                   label: const Text('Enable news'),
                                   onPressed: () {
-                                    p.data['rss'] = worldFeed;
                                     p.data['news'] = true;
                                     news = null;
                                     changed();
                                   },
-                                ),
-                                TextButton(
-                                  onPressed: customize,
-                                  child: const Text('Choose an RSS feed'),
                                 ),
                               ],
                             ),
@@ -334,9 +328,9 @@ extension Home on BrowserState {
                     ],
                     if ((mode == 'Discover' || mode == 'Custom') &&
                         p.flag('news') &&
-                        p.data['rss'] != null)
+                        !p.private)
                       FutureBuilder<List<Story>>(
-                        future: news ??= feed(p.data['rss']),
+                        future: news ??= feed(worldFeed),
                         builder: (_, snapshot) {
                           if (snapshot.connectionState != ConnectionState.done)
                             return const LinearProgressIndicator();

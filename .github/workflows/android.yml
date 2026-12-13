@@ -39,3 +39,24 @@ jobs:
       profile: pixel_6
       size: 1080x2400
       density: 420
+  preview:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Publish Android preview')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: debug-and-reports
+      - name: Publish development APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cp build/app/outputs/flutter-apk/app-debug.apk Adaptation-preview.apk
+          sha256sum Adaptation-preview.apk > Adaptation-preview.apk.sha256
+          gh release create "preview-$GITHUB_RUN_ID" Adaptation-preview.apk Adaptation-preview.apk.sha256 \
+            --target "$GITHUB_SHA" --prerelease --title "Adaptation Android preview #$GITHUB_RUN_NUMBER" \
+            --notes "Development build signed with a temporary debug certificate. Android may reject in-place installation over another build. Keep your existing data and do not uninstall to resolve a signature mismatch."
