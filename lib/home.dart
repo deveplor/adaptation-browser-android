@@ -74,6 +74,23 @@ extension Home on BrowserState {
                             size: 21,
                           ),
                         ),
+                        if (!p.private)
+                          IconButton(
+                            tooltip: 'Profiles',
+                            onPressed: profiles,
+                            icon: CircleAvatar(
+                              radius: 15,
+                              backgroundColor: palette.primaryContainer,
+                              child: Text(
+                                p.displayName.characters.first.toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: palette.onPrimaryContainer,
+                                ),
+                              ),
+                            ),
+                          ),
                         const Spacer(),
                         IconButton(
                           tooltip: 'Customize',
@@ -98,7 +115,7 @@ extension Home on BrowserState {
                             height: (box.maxHeight * (discover ? .12 : .04))
                                 .clamp(8, 96),
                           ),
-                        if (branded)
+                        if (branded && !p.flag("showWall"))
                           const CustomPaint(
                             size: Size.square(64),
                             painter: Mark(),

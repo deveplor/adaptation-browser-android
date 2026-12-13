@@ -9,7 +9,7 @@ void main() {
   testWidgets('Android journey', (tester) async {
     await app.main();
     await tester.pumpAndSettle();
-    final state = tester.state<app.BrowserState>(find.byType(app.Browser));
+    late app.BrowserState state;
     Future<void> shot(String name) async {
       await tester.pumpAndSettle();
       // Let adb capture the composed display, including native WebView layers.
@@ -29,7 +29,26 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    if (find.text('Welcome to Adaptation').evaluate().isNotEmpty) {
+      for (final name in ['welcome', 'personalize', 'privacy', 'device']) {
+        await shot('00-$name');
+        await tap(find.text('Continue'));
+      }
+      await shot('00-import');
+      await tap(find.text('Start browsing'));
+      for (
+        int i = 0;
+        i < 50 && find.byType(app.Browser).evaluate().isEmpty;
+        i++
+      ) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+    state = tester.state<app.BrowserState>(find.byType(app.Browser));
     await shot('01-home');
+    await tap(find.byTooltip('Profiles'));
+    await shot('08-profiles');
+    await close();
     await tap(find.byTooltip('Settings'));
     await shot('02-settings');
     await tap(find.text('Theme'));

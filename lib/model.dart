@@ -113,6 +113,8 @@ class Profile {
     if (tabs.isEmpty) tabs.add(PageTab());
     index = ((data['index'] ?? 0) as int).clamp(0, tabs.length - 1);
   }
+  bool needsSetup = false;
+  String displayName = 'Personal';
   final bool private;
   final Map<String, dynamic> data;
   final tabs = <PageTab>[];
@@ -299,5 +301,91 @@ Future<void> verifiedDownload(Map release) async {
   } finally {
     client.close(force: true);
     if (await file.exists()) await file.delete();
+  }
+}
+
+String suggestedMode(List<int> info) => info.length < 3
+    ? 'Balanced'
+    : info[2] == 1 || info[0] < 4096 || info[1] <= 2
+    ? 'Efficient'
+    : 'Balanced';
+
+void applyProtection(Profile profile, String level) {
+  profile.data['privacyLevel'] = level;
+  if (level == 'Custom') return;
+  profile.data['block'] = level != 'Standard';
+  profile.data['thirdPartyBlocked'] = level != 'Standard';
+  profile.data['deny'] = level == 'Maximum';
+}
+
+class BrowserImport {
+  final bookmarks = <String>{};
+  final settings = <String, String>{};
+  BrowserImport(String source) {
+    void add(dynamic value) {
+      if (value is String &&
+          value.length <= 8192 &&
+          secure(value) &&
+          bookmarks.length < 10000)
+        bookmarks.add(value);
+    }
+
+    if (source.trimLeft().startsWith('<')) {
+      final anchors = RegExp(
+        r'''<a\s+[^>]*?\bhref\s*=\s*["']([^"']+)["']''',
+        caseSensitive: false,
+      );
+      for (final m in anchors.allMatches(source)) {
+        add(m[1]!.replaceAll('&amp;', '&'));
+      }
+    } else {
+      final json = jsonDecode(source);
+      void collect(dynamic node, int depth) {
+        if (depth > 50) return;
+        if (node is List) {
+          for (final entry in node) {
+            collect(entry, depth + 1);
+          }
+        } else if (node is Map) {
+          add(node['url'] ?? node['uri']);
+          collect(node['children'], depth + 1);
+        } else {
+          add(node);
+        }
+      }
+
+      if (json is Map) {
+        collect(json['bookmarks'] ?? json['children'], 0);
+        if (json['roots'] is Map) {
+          for (final root in (json['roots'] as Map).values) {
+            collect(root, 0);
+          }
+        }
+        final prefs = json['settings'] is Map ? json['settings'] : json;
+        final provider = prefs['default_search_provider_data'];
+        final template = provider is Map ? provider['template_url_data'] : null;
+        final engine =
+            prefs['engine'] ??
+            prefs['searchEngine'] ??
+            (template is Map ? template['short_name'] : null);
+        for (final value in engines.keys) {
+          if (value.toLowerCase() == engine?.toString().toLowerCase())
+            settings['engine'] = value;
+        }
+        for (final theme in ['Light', 'Dark', 'System', 'AMOLED']) {
+          if (prefs['theme']?.toString().toLowerCase() == theme.toLowerCase())
+            settings['theme'] = theme;
+        }
+      } else if (json is List) {
+        collect(json, 0);
+      }
+    }
+    if (bookmarks.isEmpty && settings.isEmpty)
+      throw const FormatException('No supported data');
+  }
+  void merge(Profile p) {
+    if (p.private) return;
+    p.data['bookmarks'] = {...p.list('bookmarks'), ...bookmarks}.toList();
+    p.data.addAll(settings);
   }
 }

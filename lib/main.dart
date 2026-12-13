@@ -12,12 +12,18 @@ import 'landscape.dart';
 part 'home.dart';
 part 'panels.dart';
 part 'private.dart';
+part 'setup.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final secret = await device.invokeMethod<bool>('private') ?? false;
   final raw = await device.invokeMethod<String>('read');
   final profile = Profile(secret, raw == null ? null : jsonDecode(raw));
+  if (!secret) {
+    final catalog = await device.invokeListMethod<dynamic>('profiles');
+    if (catalog != null) profile.displayName = catalog[1][catalog[0]];
+    profile.needsSetup = raw == null;
+  }
   if (profile.flag('erase')) await clearWeb();
   final rules = (await rootBundle.loadString(
     'assets/trackers.txt',
@@ -45,6 +51,12 @@ class Adaptation extends StatelessWidget {
       final seed = Color(
         profile.data['seed'] ?? (profile.private ? 0xff9665df : colors.first),
       );
+      PaintingBinding.instance.imageCache.maximumSizeBytes =
+          switch (profile.data['performance']) {
+            'Efficient' => 32 << 20,
+            'Performance' => 128 << 20,
+            _ => 64 << 20,
+          };
       ThemeData style(Brightness brightness) {
         final scheme = ColorScheme.fromSeed(
           seedColor: seed,
@@ -82,7 +94,9 @@ class Adaptation extends StatelessWidget {
             : theme == 'Light'
             ? ThemeMode.light
             : ThemeMode.dark,
-        home: Browser(profile, rules, () => refresh.value++),
+        home: profile.needsSetup
+            ? FirstSetup(profile, () => refresh.value++)
+            : Browser(profile, rules, () => refresh.value++),
       );
     },
   );
@@ -136,6 +150,8 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
+      if (p.data['performance'] == 'Efficient')
+        PaintingBinding.instance.imageCache.clear();
       save();
       web?.pause();
     }
@@ -265,7 +281,7 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
       resources: req.resources,
       action: PermissionResponseAction.DENY,
     );
-    if ((p.private && p.flag('deny', true)) ||
+    if (p.flag('deny', p.private) ||
         c != web ||
         !secure(origin) ||
         !secure(tab.url) ||
@@ -322,14 +338,16 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
         useOnDownloadStart: true,
         useOnRenderProcessGone: true,
         safeBrowsingEnabled: true,
-        thirdPartyCookiesEnabled: false,
+        thirdPartyCookiesEnabled:
+            !p.private && !p.flag('thirdPartyBlocked', true),
         allowFileAccess: false,
         allowContentAccess: false,
         allowFileAccessFromFileURLs: false,
         allowUniversalAccessFromFileURLs: false,
         javaScriptCanOpenWindowsAutomatically: false,
         geolocationEnabled: false,
-        cacheEnabled: !p.private,
+        cacheEnabled: !p.private && p.data['performance'] != 'Efficient',
+        loadsImagesAutomatically: true,
         javaScriptEnabled: !p.flag('noScript'),
         incognito: p.private,
         preferredContentMode: t.desktop

@@ -130,6 +130,29 @@ extension Panels on BrowserState {
         p.private ? 'Dark' : 'System',
       ),
       ListTile(title: const Text('Customize homepage'), onTap: customize),
+      if (!p.private) ...[
+        ListTile(
+          title: const Text('Profiles'),
+          subtitle: Text(p.displayName),
+          onTap: profiles,
+        ),
+        ListTile(
+          title: const Text('Setup guide'),
+          onTap: () {
+            Navigator.of(context).popUntil((route) => route.isFirst);
+            timer?.cancel();
+            save();
+            p.needsSetup = true;
+            widget.retheme();
+          },
+        ),
+        option('performance', 'Performance', [
+          'Balanced',
+          'Efficient',
+          'Performance',
+        ], update),
+      ],
+      option('layout', 'Tab layout', ['Grid', 'Compact'], update),
       option('engine', 'Search engine', engines.keys.toList(), update),
       option('nav', 'Second navigation button', [
         'Forward',
@@ -174,6 +197,7 @@ extension Panels on BrowserState {
     (update) => [
       option('mode', 'Homepage mode', modes, update),
       ListTile(title: const Text('Wallpaper and colors'), onTap: wallpaper),
+      toggle('showWall', 'Show wallpaper above search', update),
       if (p.mode == 'Custom')
         for (final k in ['shortcuts', 'privacy', 'notes', 'tasks', 'recent'])
           toggle('show_$k', k[0].toUpperCase() + k.substring(1), update, true),
@@ -211,6 +235,7 @@ extension Panels on BrowserState {
       p.data['wall'] = wallpapers.indexOf(name);
       p.data['seed'] = colors[wallpapers.indexOf(name)];
     }
+    p.data['showWall'] = true;
     changed(true);
   }
 
@@ -349,8 +374,8 @@ extension Panels on BrowserState {
         GridView.extent(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          maxCrossAxisExtent: 260,
-          mainAxisExtent: 154,
+          maxCrossAxisExtent: p.data['layout'] == 'Compact' ? 1000 : 260,
+          mainAxisExtent: p.data['layout'] == 'Compact' ? 118 : 154,
           children: [
             for (final t in p.tabs.where((e) => e.group == group))
               Card(
@@ -387,10 +412,11 @@ extension Panels on BrowserState {
                           ),
                         ],
                       ),
-                      Icon(
-                        t.url.isEmpty ? Icons.home_outlined : Icons.public,
-                        size: 30,
-                      ),
+                      if (p.data['layout'] != 'Compact')
+                        Icon(
+                          t.url.isEmpty ? Icons.home_outlined : Icons.public,
+                          size: 30,
+                        ),
                       Padding(
                         padding: const EdgeInsets.all(8),
                         child: Text(

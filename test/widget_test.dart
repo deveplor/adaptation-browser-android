@@ -4,6 +4,58 @@ import 'package:browser/model.dart';
 import 'package:browser/main.dart';
 
 void main() {
+  test('import merges HTTPS links and supported preferences only', () {
+    final p = Profile(false, {
+      'bookmarks': ['https://keep.example'],
+    });
+    BrowserImport(
+      '<A HREF="https://new.example">New</A><a href="javascript:alert(1)">x</a>',
+    ).merge(p);
+    BrowserImport(
+      '{"roots":{"bar":{"children":[{"url":"https://new.example"}]}},"theme":"Dark","engine":"Google","deny":false}',
+    ).merge(p);
+    expect(p.list('bookmarks'), [
+      'https://keep.example',
+      'https://new.example',
+    ]);
+    expect(p.engine, 'Google');
+    expect(p.data['theme'], 'Dark');
+    expect(p.data.containsKey('deny'), false);
+    expect(suggestedMode([1200, 8, 0]), 'Efficient');
+    expect(suggestedMode([5500, 8, 0]), 'Balanced');
+    applyProtection(p, 'Maximum');
+    expect(p.flag('deny'), true);
+    applyProtection(p, 'Standard');
+    expect(p.flag('thirdPartyBlocked'), false);
+  });
+  testWidgets('five steps save once and reveal the profile button', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    int saves = 0;
+    messenger.setMockMethodCallHandler(device, (call) async {
+      if (call.method == 'hardware') return [1600, 4, 0];
+      if (call.method == 'save') saves++;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(device, null));
+    final p = Profile(false)..needsSetup = true;
+    await tester.pumpWidget(Adaptation(p, {}));
+    await tester.pumpAndSettle();
+    for (int i = 1; i <= 4; i++) {
+      expect(find.text('Step $i of 5'), findsOneWidget);
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('Start browsing'));
+    await tester.pumpAndSettle();
+    expect(p.data['performance'], 'Efficient');
+    expect(saves, 1);
+    expect(find.byTooltip('Profiles'), findsOneWidget);
+  });
   testWidgets('private cover keeps navigation hidden until unlocked', (
     tester,
   ) async {

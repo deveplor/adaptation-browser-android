@@ -16,6 +16,8 @@ import java.util.UUID
 class BrowserApp : Application() {
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
+        val process=Application.getProcessName().substringAfter(':',"")
+        if(process in listOf("space1","space2","space3","space4")) WebView.setDataDirectorySuffix(process)
         if (Application.getProcessName().endsWith(":private")) {
             WebView.setDataDirectorySuffix("private_" + UUID.randomUUID().toString())
             // Only the private process owns these WebView partitions.
@@ -39,7 +41,26 @@ class PrivateActivity : MainActivity() {
     }
 }
 
+class Space1: MainActivity()
+class Space2: MainActivity()
+class Space3: MainActivity()
+class Space4: MainActivity()
+
 open class MainActivity : FlutterActivity() {
+    private val spaces by lazy { listOf(MainActivity::class.java,Space1::class.java,Space2::class.java,Space3::class.java,Space4::class.java) }
+    private val slot get()=spaces.indexOfFirst { it.name==javaClass.name }
+    private val storeName get()=if(slot==0)"browser" else "browser_$slot"
+    private fun catalog(): org.json.JSONArray {
+        val file=android.util.AtomicFile(File(filesDir,"profiles.json"))
+        return try { org.json.JSONArray(String(file.readFully(),Charsets.UTF_8)) }
+        catch (_:java.io.FileNotFoundException) {org.json.JSONArray().put("Personal")}
+    }
+    private fun writeNames(names:org.json.JSONArray) {
+        val file=android.util.AtomicFile(File(filesDir,"profiles.json"))
+        val out=file.startWrite()
+        try { out.write(names.toString().toByteArray()); file.finishWrite(out) }
+        catch(e:Exception){file.failWrite(out);throw e}
+    }
     private var pending: MethodChannel.Result? = null
     private var backupText: String? = null
     private val secret get() = this is PrivateActivity
@@ -49,15 +70,47 @@ open class MainActivity : FlutterActivity() {
             val arg = call.arguments as? String ?: ""
             try {
                 when (call.method) {
+                    "hardware" -> {
+                        val mem=android.app.ActivityManager.MemoryInfo()
+                        val service=getSystemService(android.app.ActivityManager::class.java)
+                        service.getMemoryInfo(mem)
+                        result.success(listOf(mem.availMem/1048576L,Runtime.getRuntime().availableProcessors(),if(service.isLowRamDevice)1 else 0))
+                    }
+                    "profiles", "newProfile", "renameProfile", "switchProfile" -> {
+                        check(!secret && slot>=0)
+                        val names=catalog()
+                        if(call.method=="switchProfile"){
+                            val target=arg.toInt()
+                            require(target in spaces.indices && target<names.length() && target!=slot)
+                            check(getSharedPreferences(storeName,0).edit().putBoolean("flushed",true).commit())
+                            startActivity(Intent(this,spaces[target]))
+                            result.success(true)
+                            finish()
+                        }else{
+                            if(call.method!="profiles"){
+                                val name=arg.trim()
+                                require(name.length in 1..36 && (0 until names.length()).none{names.getString(it).equals(name,true)})
+                                if(call.method=="newProfile"){require(names.length()<spaces.size);names.put(name)}
+                                else names.put(slot,name)
+                                writeNames(names)
+                            }
+                            result.success(listOf(slot,(0 until names.length()).map{names.getString(it)}))
+                        }
+                    }
+                    "importData" -> {
+                        check(!secret && pending==null)
+                        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),87)
+                        pending=result
+                    }
                     "private" -> result.success(secret)
                     "openPrivate" -> {
                         startActivity(Intent(this,PrivateActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                         result.success(null)
                     }
                     "exit" -> { result.success(null); finishAndRemoveTask() }
-                    "read" -> result.success(if(secret) null else getSharedPreferences("browser",0).getString("state",null))
+                    "read" -> result.success(if(secret) null else getSharedPreferences(storeName,0).getString("state",null))
                     "save" -> {
-                        if(!secret) getSharedPreferences("browser",0).edit().putString("state",arg).apply()
+                        if(!secret) getSharedPreferences(storeName,0).edit().putString("state",arg).apply()
                         result.success(null)
                     }
                     "version" -> result.success(packageManager.getPackageInfo(packageName,0).versionName)
@@ -190,7 +243,7 @@ open class MainActivity : FlutterActivity() {
                         if(scale>1)decoder.setTargetSize(maxOf(1,(info.size.width/scale).toInt()),maxOf(1,(info.size.height/scale).toInt()))
                         decoder.allocator=android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
                     }
-                    val out=File(filesDir,"wallpaper.jpg")
+                    val out=File(filesDir,if(slot==0)"wallpaper.jpg" else "wallpaper_$slot.jpg")
                     out.outputStream().use {bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,90,it)}
                     val pixel=android.graphics.Bitmap.createScaledBitmap(bitmap,1,1,true).getPixel(0,0)
                     runOnUiThread {reply.success(listOf(out.absolutePath,pixel))}

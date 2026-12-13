@@ -35,6 +35,14 @@ Run **Signed Android release** manually on main for a signed artifact without pu
 
 **Settings ? Check for updates** contacts GitHub Releases only on request. The repository is injected by CI via REPOSITORY. The app checks stable versions, shows notes, requires a GitHub-provided SHA-256 asset digest and byte count, then checks the APK ID, higher build code and signing identity before writing to the chosen document. Install manually using Android's installer. A missing digest, different signer, debug installation or unavailable release can prevent updating. Never disable Android signature checks.
 
+## Setup and profiles
+
+New installs and newly created profiles open a five-step setup. Skip setup keeps the defaults. Existing installations retain their original Personal storage. Settings > Setup guide reopens the guide. Use the initial at the top of a new tab or Settings > Profiles to create, switch or rename a local profile. Switch to a profile before renaming it. Five profile slots are available, each using a dedicated Android process, WebView storage directory, wallpaper and preferences. Switching closes the active browser activity. Save unfinished forms first. The launcher starts Personal on a fresh task. Android Downloads and OS autofill services are device-wide. Profiles are local organization tools, not password-protected user accounts.
+
+The device check reads available RAM, low-RAM status and logical processors locally. Efficient is suggested below 4096 MB available memory, on low-RAM devices or at most two processors. The three modes tune image cache limits and Efficient disables WebView caching. Privacy presets keep HTTPS mandatory.
+
+Import accepts one local file at a time via the Android picker. Supported formats include Netscape-style bookmark HTML, Chromium bookmark JSON, Firefox JSON bookmark trees and JSON preferences with theme, engine or searchEngine, including recognized Chromium provider short names. Use Setup guide again for another file. HTTPS addresses are merged and deduplicated. Unsupported settings, bookmark folder structure, login details and cookies are excluded. File imports are limited to eight million characters and ten thousand new bookmarks per file.
+
 ## Preview builds and private windows
 
 On main, a push with a commit message beginning with `Publish Android preview` publishes the debug APK and checksum as a prerelease after the build. Preview certificates may change on every run. For in-place updates keep the application ID and signing key fixed, and increase both the version and build number for each stable release. Never uninstall to fix a signature mismatch if you need to preserve local data. Settings > Bookmarks and history backup saves a plain JSON document. Keep it private. Import merges links, with a 500-entry history limit. A previous version lacking this option cannot export a full backup through this feature.

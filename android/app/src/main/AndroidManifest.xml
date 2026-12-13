@@ -8,6 +8,18 @@
         android:label="Adaptation"
         android:name=".BrowserApp"
         android:icon="@drawable/adaptation">
+        <activity android:name=".Space1" android:exported="false" android:process=":space1"
+            android:theme="@style/LaunchTheme" android:hardwareAccelerated="true" android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"/>
+        <activity android:name=".Space2" android:exported="false" android:process=":space2"
+            android:theme="@style/LaunchTheme" android:hardwareAccelerated="true" android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"/>
+        <activity android:name=".Space3" android:exported="false" android:process=":space3"
+            android:theme="@style/LaunchTheme" android:hardwareAccelerated="true" android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"/>
+        <activity android:name=".Space4" android:exported="false" android:process=":space4"
+            android:theme="@style/LaunchTheme" android:hardwareAccelerated="true" android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"/>
         <activity android:name=".PrivateActivity" android:exported="false" android:excludeFromRecents="true"
             android:process=":private" android:taskAffinity="app.adaptation.browser.private" android:launchMode="singleTask"
             android:theme="@style/LaunchTheme" android:hardwareAccelerated="true" android:windowSoftInputMode="adjustResize"
