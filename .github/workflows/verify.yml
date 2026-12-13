@@ -25,5 +25,7 @@ jobs:
           gh release download "$TAG" -p Adaptation.apk -p Adaptation.apk.sha256
           sha256sum Adaptation.apk | diff --strip-trailing-cr - Adaptation.apk.sha256
           signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$signer" verify --print-certs Adaptation.apk > signature.txt
-          grep -Fx 'Signer #1 certificate SHA-256 digest: ce3d2a86e11ce7893a2e8a008f38b482a06b889fce1aeec37ae584d0a3df0df5' signature.txt
+          "$signer" verify --verbose --print-certs Adaptation.apk | tee signature.txt
+          expected=ce3d2a86e11ce7893a2e8a008f38b482a06b889fce1aeec37ae584d0a3df0df5
+          actual=$(awk 'tolower($0) ~ /certificate sha-256 digest:/ {print tolower($NF)}' signature.txt | sort -u)
+          test "$actual" = "$expected"
