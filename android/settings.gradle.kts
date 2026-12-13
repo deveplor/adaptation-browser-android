@@ -24,3 +24,18 @@ plugins {
 }
 
 include(":app")
+
+// WebView Android 1.1.3 uses a ProGuard preset removed in AGP 9.
+// Keep the pub cache pristine and stop applying this shim once upstream fixes it.
+findProject(":flutter_inappwebview_android")?.let { plugin ->
+    val original = plugin.projectDir
+    val script = original.resolve("build.gradle").readText()
+    if ("proguard-android.txt" in script) {
+        val local = rootDir.resolve("../build/webview-android-source").canonicalFile
+        original.copyRecursively(local, overwrite = true)
+        local.resolve("build.gradle").writeText(
+            script.replace("proguard-android.txt", "proguard-android-optimize.txt")
+        )
+        plugin.projectDir = local
+    }
+}
