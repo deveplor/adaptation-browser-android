@@ -524,7 +524,9 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
         if (!did) back();
       },
       child: Scaffold(
+        bottomNavigationBar: SafeArea(top: false, child: nav()),
         body: SafeArea(
+          bottom: false,
           child: Column(
             children: [
               if (!start && top) bar,
@@ -581,7 +583,6 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
                     : website(),
               ),
               if (!start && !top) bar,
-              nav(),
             ],
           ),
         ),
