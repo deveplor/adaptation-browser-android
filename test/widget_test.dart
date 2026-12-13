@@ -4,6 +4,22 @@ import 'package:browser/model.dart';
 import 'package:browser/main.dart';
 
 void main() {
+  test(
+    'news cards reject duplicate and insecure links and unrelated image hosts',
+    () {
+      final items = parseStories('''<rss xmlns:media="urn:media"><channel>
+    <item><title>One</title><link>https://example.org/a</link><media:thumbnail url="https://tracker.example/a.jpg"/></item>
+    <item><title>Two</title><link>https://example.org/a</link></item>
+    <item><title>Three</title><link>http://example.org/b</link></item>
+    </channel></rss>''', worldFeed);
+      expect(items.single.title, 'One');
+      expect(items.single.image, isNull);
+      expect(
+        searchLabel('https://www.google.com/search?q=blue+sky'),
+        'blue sky',
+      );
+    },
+  );
   test('secure navigation and domain boundaries', () {
     expect(resolve('http://example.org', 'Brave'), 'https://example.org');
     expect(secure('javascript:alert(1)'), false);
@@ -47,7 +63,12 @@ void main() {
         await tester.pumpWidget(Adaptation(p, {}));
         await tester.pumpAndSettle();
         expect(find.text('Search or enter URL'), findsOneWidget);
+        if (m == 'Minimal') {
+          expect(find.text('Private by design'), findsOneWidget);
+          expect(find.text('Adaptation'), findsOneWidget);
+        }
         if (m == 'Discover') {
+          expect(find.text('Enable news'), findsOneWidget);
           expect(find.text('Explore without limits.'), findsOneWidget);
           await tester.tap(find.byType(TextField));
           await tester.pumpAndSettle();
@@ -55,6 +76,12 @@ void main() {
           await tester.enterText(find.byType(TextField), 'ama');
           await tester.pumpAndSettle();
           expect(find.text('Amazon'), findsOneWidget);
+          p.visit('https://www.google.com/search?q=blue+sky');
+          p.list('bookmarks').add('https://blue.example.org/');
+          await tester.enterText(find.byType(TextField), 'blue');
+          await tester.pumpAndSettle();
+          expect(find.text('blue sky'), findsOneWidget);
+          expect(find.text('blue.example.org'), findsOneWidget);
           await tester.enterText(find.byType(TextField), '');
           FocusManager.instance.primaryFocus?.unfocus();
           await tester.pumpAndSettle();

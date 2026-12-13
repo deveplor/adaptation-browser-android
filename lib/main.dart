@@ -108,7 +108,8 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
     save();
   }
 
-  Future<Map<String, String>>? news;
+  Future<List<Story>>? news;
+  String scope = 'All';
   @override
   void initState() {
     super.initState();
@@ -167,6 +168,7 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
 
   void switchTo(void Function() action) {
     focus.unfocus();
+    scope = 'All';
     web = null;
     _finder = null;
     revision++;
@@ -435,44 +437,147 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
               address.selection.end == address.text.length
           ? ''
           : address.text.trim().toLowerCase();
-      final matches = popular
-          .where((s) => s.toLowerCase().contains(q))
-          .toList();
-      if (matches.isEmpty) return const SizedBox.shrink();
+      final sources = [
+        'All',
+        'Bookmarks',
+        if (!p.private && !p.flag('erase')) 'History',
+        'Web',
+      ];
+      final selected = sources.contains(scope) ? scope : 'All';
+      final rows = <Widget>[];
+      final seen = <String>{};
+      void result(String label, String target, IconData icon, String source) {
+        rows.add(
+          ListTile(
+            leading: Icon(icon, size: 20, color: palette.primary),
+            title: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 15),
+            ),
+            subtitle: Text(
+              source,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12),
+            ),
+            trailing: IconButton(
+              tooltip: 'Fill search field',
+              icon: const Icon(Icons.north_west_rounded, size: 18),
+              onPressed: () {
+                address.value = TextEditingValue(
+                  text: target,
+                  selection: TextSelection.collapsed(offset: target.length),
+                );
+                focus.requestFocus();
+              },
+            ),
+            onTap: () => open(target),
+          ),
+        );
+      }
+
+      if (q.isNotEmpty && (selected == 'All' || selected == 'Web')) {
+        result(
+          address.text.trim(),
+          address.text.trim(),
+          Icons.search_rounded,
+          p.engine,
+        );
+      }
+      for (final group in ['Bookmarks', 'History']) {
+        if (!sources.contains(group) ||
+            (selected != 'All' && selected != group))
+          continue;
+        int count = 0;
+        for (final url in p.list(group.toLowerCase()).whereType<String>()) {
+          if (!secure(url) || seen.contains(url)) continue;
+          final label = searchLabel(url);
+          if (!label.toLowerCase().contains(q) &&
+              !url.toLowerCase().contains(q))
+            continue;
+          seen.add(url);
+          result(
+            label,
+            url,
+            group == 'History'
+                ? Icons.history_rounded
+                : Icons.bookmark_outline_rounded,
+            '$group · ${url.substring(8)}',
+          );
+          if (++count >= (selected == 'All' ? 3 : 30)) break;
+        }
+      }
+      if (selected == 'Web' || selected == 'All') {
+        final terms = popular.where(
+          (s) => s.toLowerCase().contains(q) && s.toLowerCase() != q,
+        );
+        if (terms.isNotEmpty) {
+          rows.add(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 10, 8, 6),
+              child: Text(
+                'Popular worldwide',
+                style: Theme.of(
+                  context,
+                ).textTheme.labelMedium?.copyWith(color: palette.primary),
+              ),
+            ),
+          );
+          for (final term in terms) {
+            result(term, term, Icons.trending_up_rounded, p.engine);
+          }
+        }
+      }
       return TextFieldTapRegion(
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 6),
           constraints: BoxConstraints(
             maxHeight:
-                (MediaQuery.sizeOf(context).height -
-                    MediaQuery.viewInsetsOf(context).bottom) *
-                .34,
+                ((MediaQuery.sizeOf(context).height -
+                            MediaQuery.viewInsetsOf(context).bottom) *
+                        .38)
+                    .clamp(0, 330),
           ),
           child: Material(
             color: palette.surfaceContainerLowest,
+            elevation: 2,
+            shadowColor: Colors.black26,
             borderRadius: BorderRadius.circular(22),
             clipBehavior: Clip.antiAlias,
             child: ListView(
-              shrinkWrap: true,
-              padding: EdgeInsets.zero,
               primary: false,
+              shrinkWrap: true,
+              padding: const EdgeInsets.symmetric(vertical: 6),
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 12, 12, 4),
-                  child: Text(
-                    'Popular worldwide',
-                    style: Theme.of(
-                      context,
-                    ).textTheme.labelMedium?.copyWith(color: palette.primary),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Row(
+                    children: [
+                      for (final name in sources)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            showCheckmark: false,
+                            label: Text(name),
+                            selected: selected == name,
+                            onSelected: (_) {
+                              setState(() => scope = name);
+                              focus.requestFocus();
+                            },
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-                for (final term in matches)
-                  ListTile(
-                    dense: true,
-                    leading: const Icon(Icons.trending_up_rounded),
-                    title: Text(term),
-                    onTap: () => open(term),
+                if (rows.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Text('No matching ${selected.toLowerCase()}'),
                   ),
+                ...rows,
               ],
             ),
           ),
@@ -533,18 +638,44 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
                 start ? Icons.search_rounded : Icons.lock_outline_rounded,
                 size: 21,
               ),
-              suffixIcon: IconButton(
-                tooltip: start ? 'Search' : 'Reload',
-                icon: Icon(
-                  start ? Icons.arrow_forward_rounded : Icons.refresh_rounded,
-                  color: palette.primary,
-                ),
-                onPressed: () => start
-                    ? open(address.text)
-                    : failed
-                    ? switchTo(() {})
-                    : web?.reload(),
-              ),
+              suffixIcon: start && !p.private
+                  ? ValueListenableBuilder(
+                      valueListenable: address,
+                      builder: (_, value, _) => IconButton(
+                        tooltip: value.text.isEmpty ? 'Voice search' : 'Search',
+                        icon: Icon(
+                          value.text.isEmpty
+                              ? Icons.mic_none_rounded
+                              : Icons.arrow_forward_rounded,
+                          color: palette.primary,
+                        ),
+                        onPressed: () async {
+                          if (value.text.isNotEmpty) {
+                            open(value.text);
+                            return;
+                          }
+                          final text = await native('voice');
+                          if (mounted && text is String && text.isNotEmpty) {
+                            address.text = text;
+                            focus.requestFocus();
+                          }
+                        },
+                      ),
+                    )
+                  : IconButton(
+                      tooltip: start ? 'Search' : 'Reload',
+                      icon: Icon(
+                        start
+                            ? Icons.arrow_forward_rounded
+                            : Icons.refresh_rounded,
+                        color: palette.primary,
+                      ),
+                      onPressed: () => start
+                          ? open(address.text)
+                          : failed
+                          ? switchTo(() {})
+                          : web?.reload(),
+                    ),
             ),
           ),
         ),

@@ -177,14 +177,16 @@ extension Panels on BrowserState {
           value: p.flag('news'),
           onChanged: (x) async {
             if (x) {
-              final s = await input('RSS feed URL', p.data['rss'] ?? '');
-              if (s == null || !secure(s)) {
+              final s = await input('RSS feed URL', p.data['rss'] ?? worldFeed);
+              if (s == null) return;
+              if (!secure(s)) {
                 toast('Choose a secure HTTPS feed');
                 return;
               }
               p.data['rss'] = s;
               news = null;
             }
+            news = null;
             p.data['news'] = x;
             update();
           },

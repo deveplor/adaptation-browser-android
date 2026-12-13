@@ -40,6 +40,8 @@ extension Home on BrowserState {
     final greeting = hour >= 17 ? 'Good evening.' : 'Welcome back.';
     final mode = p.mode;
     final discover = mode == 'Discover';
+    final minimal = mode == 'Minimal';
+    final branded = minimal || discover;
     bool show(String name) => mode == 'Custom'
         ? p.flag('show_$name', true)
         : name == 'shortcuts' || name == 'privacy' || mode == 'Productivity';
@@ -53,249 +55,315 @@ extension Home on BrowserState {
             constraints: const BoxConstraints(maxWidth: 610),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 22),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      IconButton(
-                        tooltip: 'Privacy',
-                        onPressed: privacy,
-                        icon: Icon(
-                          Icons.verified_user_outlined,
-                          color: palette.primary,
-                          size: 21,
-                        ),
-                      ),
-                      const Spacer(),
-                      IconButton(
-                        tooltip: 'Customize',
-                        onPressed: customize,
-                        icon: Icon(
-                          Icons.auto_awesome_outlined,
-                          color: palette.primary,
-                          size: 21,
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Settings',
-                        onPressed: settings,
-                        icon: const Icon(Icons.settings_outlined, size: 21),
-                      ),
-                    ],
-                  ),
-                  SizedBox(
-                    height: (box.maxHeight * (discover ? .12 : .04)).clamp(
-                      8,
-                      96,
-                    ),
-                  ),
-                  if (discover)
-                    const CustomPaint(size: Size.square(64), painter: Mark())
-                  else
-                    GestureDetector(
-                      onTap: wallpaper,
-                      child: Landscape(p.data['wall'] ?? 0, p.data['photo']),
-                    ),
-                  SizedBox(height: discover ? 10 : 22),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      discover ? 'Adaptation' : greeting,
-                      style: const TextStyle(
-                        fontSize: 44,
-                        letterSpacing: -1.9,
-                        height: 1.18,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          discover
-                              ? 'Explore without limits.'
-                              : 'Your web, your way.',
-                          style: TextStyle(color: palette.onSurfaceVariant),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 22),
-                  search(start: true),
-                  const SizedBox(height: 20),
-                  if (show('shortcuts'))
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 12,
-                      alignment: WrapAlignment.center,
-                      children: [
-                        for (final entry in p.map('shortcuts').entries)
-                          shortcut(entry.key, entry.value),
-                        shortcut('Add', null),
-                      ],
-                    ),
-                  if (discover) ...[
-                    const Divider(height: 40),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: minimal
+                      ? (box.maxHeight - 18).clamp(0.0, double.infinity)
+                      : 0,
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
                     Row(
                       children: [
-                        Text(
-                          'Discover',
-                          style: Theme.of(context).textTheme.titleMedium,
+                        IconButton(
+                          tooltip: 'Privacy',
+                          onPressed: privacy,
+                          icon: Icon(
+                            Icons.verified_user_outlined,
+                            color: palette.primary,
+                            size: 21,
+                          ),
                         ),
                         const Spacer(),
                         IconButton(
-                          tooltip: 'Discover settings',
+                          tooltip: 'Customize',
                           onPressed: customize,
-                          icon: const Icon(Icons.tune_rounded, size: 20),
+                          icon: Icon(
+                            Icons.auto_awesome_outlined,
+                            color: palette.primary,
+                            size: 21,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Settings',
+                          onPressed: settings,
+                          icon: const Icon(Icons.settings_outlined, size: 21),
                         ),
                       ],
                     ),
-                    if (!p.flag('news') || p.data['rss'] == null) ...[
-                      feature(
-                        'Exploring the future of space technology',
-                        'Science',
-                        'https://www.nasa.gov/technology/',
-                        Icons.rocket_launch_rounded,
-                      ),
-                      feature(
-                        'The next generation of computing',
-                        'Technology',
-                        'https://www.ibm.com/quantum',
-                        Icons.memory_rounded,
-                      ),
-                    ],
-                  ],
-                  if (!discover && show('privacy'))
-                    Padding(
-                      padding: const EdgeInsets.only(top: 22),
-                      child: Material(
-                        color: palette.primaryContainer.withValues(alpha: .52),
-                        borderRadius: BorderRadius.circular(22),
-                        child: ListTile(
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 19,
-                            vertical: 7,
+                    Column(
+                      children: [
+                        if (!minimal)
+                          SizedBox(
+                            height: (box.maxHeight * (discover ? .12 : .04))
+                                .clamp(8, 96),
                           ),
-                          leading: Icon(
+                        if (branded)
+                          const CustomPaint(
+                            size: Size.square(64),
+                            painter: Mark(),
+                          )
+                        else
+                          GestureDetector(
+                            onTap: wallpaper,
+                            child: Landscape(
+                              p.data['wall'] ?? 0,
+                              p.data['photo'],
+                            ),
+                          ),
+                        SizedBox(height: branded ? 10 : 22),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            branded ? 'Adaptation' : greeting,
+                            style: const TextStyle(
+                              fontSize: 44,
+                              letterSpacing: -1.9,
+                              height: 1.18,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                branded
+                                    ? 'Explore without limits.'
+                                    : 'Your web, your way.',
+                                style: TextStyle(
+                                  color: palette.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 22),
+                        search(start: true),
+                        const SizedBox(height: 20),
+                        if (show('shortcuts'))
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 12,
+                            alignment: WrapAlignment.center,
+                            children: [
+                              for (final entry in p.map('shortcuts').entries)
+                                shortcut(entry.key, entry.value),
+                              shortcut('Add', null),
+                            ],
+                          ),
+                      ],
+                    ),
+                    if (minimal)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 16),
+                        child: TextButton.icon(
+                          onPressed: privacy,
+                          icon: Icon(
                             Icons.verified_user_outlined,
+                            size: 16,
                             color: palette.primary,
                           ),
-                          title: const Text(
-                            'Privacy overview',
-                            style: TextStyle(fontWeight: FontWeight.w600),
+                          label: Text(
+                            'Private by design',
+                            style: TextStyle(
+                              color: palette.onSurfaceVariant,
+                              fontSize: 13,
+                            ),
                           ),
-                          subtitle: Text('$total blocked requests'),
-                          onTap: privacy,
                         ),
                       ),
-                    ),
-                  if (mode == 'Student') ...[
-                    SwitchListTile(
-                      title: const Text('Focus mode'),
-                      subtitle: const Text(
-                        'Limit social and video distractions',
+                    if (discover) ...[
+                      const Divider(height: 40),
+                      Row(
+                        children: [
+                          Text(
+                            'Discover',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          const Spacer(),
+                          IconButton(
+                            tooltip: 'Discover settings',
+                            onPressed: customize,
+                            icon: const Icon(Icons.tune_rounded, size: 20),
+                          ),
+                        ],
                       ),
-                      value: p.flag('focus'),
-                      onChanged: (x) {
-                        p.data['focus'] = x;
-                        changed();
-                      },
-                    ),
-                    ...links({
-                      'Khan Academy': 'https://www.khanacademy.org',
-                      'Google Scholar': 'https://scholar.google.com',
-                      'Wikipedia': 'https://www.wikipedia.org',
-                    }),
-                  ],
-                  if (mode == 'Developer')
-                    ...links({
-                      'Flutter docs': 'https://docs.flutter.dev',
-                      'MDN Web Docs': 'https://developer.mozilla.org',
-                      'Stack Overflow': 'https://stackoverflow.com',
-                    }),
-                  if (show('notes'))
-                    ListTile(
-                      leading: const Icon(Icons.edit_note),
-                      title: const Text('Notes'),
-                      subtitle: Text(
-                        p.data['note'] ?? 'Tap to write',
-                        maxLines: 4,
-                        overflow: TextOverflow.ellipsis,
+                      if (!p.flag('news') || p.data['rss'] == null)
+                        Card.filled(
+                          child: Padding(
+                            padding: const EdgeInsets.all(18),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'World headlines',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 19,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                const Text(
+                                  'Show BBC News stories and images when you open Discover.',
+                                ),
+                                const SizedBox(height: 12),
+                                FilledButton.icon(
+                                  icon: const Icon(Icons.newspaper_rounded),
+                                  label: const Text('Enable news'),
+                                  onPressed: () {
+                                    p.data['rss'] = worldFeed;
+                                    p.data['news'] = true;
+                                    news = null;
+                                    changed();
+                                  },
+                                ),
+                                TextButton(
+                                  onPressed: customize,
+                                  child: const Text('Choose an RSS feed'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                    if (!branded && show('privacy'))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 22),
+                        child: Material(
+                          color: palette.primaryContainer.withValues(
+                            alpha: .52,
+                          ),
+                          borderRadius: BorderRadius.circular(22),
+                          child: ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 19,
+                              vertical: 7,
+                            ),
+                            leading: Icon(
+                              Icons.verified_user_outlined,
+                              color: palette.primary,
+                            ),
+                            title: const Text(
+                              'Privacy overview',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            subtitle: Text('$total blocked requests'),
+                            onTap: privacy,
+                          ),
+                        ),
                       ),
-                      onTap: () async {
-                        final v = await input(
-                          'Notes',
-                          p.data['note'] ?? '',
-                          true,
-                        );
-                        if (v != null) {
-                          p.data['note'] = v;
-                          changed();
-                        }
-                      },
-                    ),
-                  if (show('tasks')) ...[
-                    ListTile(
-                      title: const Text('Tasks'),
-                      trailing: const Icon(Icons.add),
-                      onTap: () async {
-                        final v = await input('Add task');
-                        if (v != null && v.isNotEmpty) {
-                          p.list('tasks').add(v);
-                          changed();
-                        }
-                      },
-                    ),
-                    for (final t in p.list('tasks'))
-                      ListTile(
-                        title: Text(t),
-                        leading: const Icon(Icons.radio_button_unchecked),
-                        onTap: () {
-                          p.list('tasks').remove(t);
+                    if (mode == 'Student') ...[
+                      SwitchListTile(
+                        title: const Text('Focus mode'),
+                        subtitle: const Text(
+                          'Limit social and video distractions',
+                        ),
+                        value: p.flag('focus'),
+                        onChanged: (x) {
+                          p.data['focus'] = x;
                           changed();
                         },
                       ),
+                      ...links({
+                        'Khan Academy': 'https://www.khanacademy.org',
+                        'Google Scholar': 'https://scholar.google.com',
+                        'Wikipedia': 'https://www.wikipedia.org',
+                      }),
+                    ],
+                    if (mode == 'Developer')
+                      ...links({
+                        'Flutter docs': 'https://docs.flutter.dev',
+                        'MDN Web Docs': 'https://developer.mozilla.org',
+                        'Stack Overflow': 'https://stackoverflow.com',
+                      }),
+                    if (show('notes'))
+                      ListTile(
+                        leading: const Icon(Icons.edit_note),
+                        title: const Text('Notes'),
+                        subtitle: Text(
+                          p.data['note'] ?? 'Tap to write',
+                          maxLines: 4,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onTap: () async {
+                          final v = await input(
+                            'Notes',
+                            p.data['note'] ?? '',
+                            true,
+                          );
+                          if (v != null) {
+                            p.data['note'] = v;
+                            changed();
+                          }
+                        },
+                      ),
+                    if (show('tasks')) ...[
+                      ListTile(
+                        title: const Text('Tasks'),
+                        trailing: const Icon(Icons.add),
+                        onTap: () async {
+                          final v = await input('Add task');
+                          if (v != null && v.isNotEmpty) {
+                            p.list('tasks').add(v);
+                            changed();
+                          }
+                        },
+                      ),
+                      for (final t in p.list('tasks'))
+                        ListTile(
+                          title: Text(t),
+                          leading: const Icon(Icons.radio_button_unchecked),
+                          onTap: () {
+                            p.list('tasks').remove(t);
+                            changed();
+                          },
+                        ),
+                    ],
+                    if (show('recent') && !p.private) ...[
+                      ListTile(
+                        title: const Text('Recent websites'),
+                        onTap: () => library('History'),
+                      ),
+                      ...links({
+                        for (String s in p.list('history').take(4)) s: s,
+                      }),
+                    ],
+                    if ((mode == 'Discover' || mode == 'Custom') &&
+                        p.flag('news') &&
+                        p.data['rss'] != null)
+                      FutureBuilder<List<Story>>(
+                        future: news ??= feed(p.data['rss']),
+                        builder: (_, snapshot) {
+                          if (snapshot.connectionState != ConnectionState.done)
+                            return const LinearProgressIndicator();
+                          final stories = snapshot.data ?? [];
+                          return Column(
+                            children: [
+                              if (stories.isEmpty)
+                                Text(
+                                  snapshot.hasError
+                                      ? 'Feed unavailable'
+                                      : 'No readable stories',
+                                ),
+                              for (final story in stories) storyCard(story),
+                              TextButton.icon(
+                                onPressed: () {
+                                  news = null;
+                                  changed();
+                                },
+                                icon: const Icon(Icons.refresh),
+                                label: const Text('Refresh news'),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
                   ],
-                  if (show('recent') && !p.private) ...[
-                    ListTile(
-                      title: const Text('Recent websites'),
-                      onTap: () => library('History'),
-                    ),
-                    ...links({
-                      for (String s in p.list('history').take(4)) s: s,
-                    }),
-                  ],
-                  if ((mode == 'Discover' || mode == 'Custom') &&
-                      p.flag('news') &&
-                      p.data['rss'] != null)
-                    FutureBuilder(
-                      future: news ??= feed(p.data['rss']),
-                      builder: (_, snapshot) => snapshot.hasError
-                          ? TextButton(
-                              onPressed: () {
-                                news = null;
-                                changed();
-                              },
-                              child: const Text('Feed unavailable - Retry'),
-                            )
-                          : snapshot.hasData
-                          ? Column(
-                              children: [
-                                for (final item in snapshot.data!.entries)
-                                  feature(
-                                    item.key,
-                                    Uri.tryParse(item.value)?.host ?? 'RSS',
-                                    item.value,
-                                    Icons.article_outlined,
-                                  ),
-                              ],
-                            )
-                          : const LinearProgressIndicator(),
-                    ),
-                ],
+                ),
               ),
             ),
           ),
@@ -304,46 +372,90 @@ extension Home on BrowserState {
     );
   }
 
-  Widget feature(
-    String title,
-    String category,
-    String url,
-    IconData icon,
-  ) => ListTile(
-    contentPadding: const EdgeInsets.symmetric(vertical: 6),
-    leading: Container(
-      width: 56,
-      height: 56,
+  Widget storyCard(Story story) {
+    final placeholder = Container(
+      height: 96,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        gradient: RadialGradient(
-          center: const Alignment(0, 1),
-          radius: 1.15,
-          colors: [
-            icon == Icons.memory_rounded
-                ? const Color(0xff139ca1)
-                : const Color(0xff346ded),
-            const Color(0xff081530),
+        gradient: LinearGradient(
+          colors: [palette.primaryContainer, palette.tertiaryContainer],
+        ),
+      ),
+      child: Center(
+        child: Icon(Icons.public_rounded, color: palette.primary, size: 42),
+      ),
+    );
+    return Card(
+      margin: const EdgeInsets.only(bottom: 16),
+      clipBehavior: Clip.antiAlias,
+      color: palette.surfaceContainerLowest,
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      child: InkWell(
+        onTap: () => open(story.url),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (story.image != null)
+              AspectRatio(
+                aspectRatio: 1.95,
+                child: Image.network(
+                  story.image!,
+                  fit: BoxFit.cover,
+                  cacheWidth: 800,
+                  errorBuilder: (_, _, _) => placeholder,
+                ),
+              )
+            else
+              placeholder,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+              child: Text(
+                story.title,
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                  fontSize: 20,
+                  height: 1.25,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(left: 16, right: 4, bottom: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      story.source,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelMedium,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Save story',
+                    icon: Icon(
+                      p.list('bookmarks').contains(story.url)
+                          ? Icons.bookmark
+                          : Icons.bookmark_border,
+                    ),
+                    onPressed: () {
+                      final saved = p.list('bookmarks');
+                      if (!saved.remove(story.url)) saved.insert(0, story.url);
+                      changed();
+                    },
+                  ),
+                  IconButton(
+                    tooltip: 'Share story',
+                    icon: const Icon(Icons.share_outlined),
+                    onPressed: () => native('share', story.url),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
-      child: Icon(icon, color: Colors.white, size: 28),
-    ),
-    title: Text(
-      title,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
-      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
-    ),
-    subtitle: Text(
-      category == Uri.tryParse(url)?.host
-          ? category
-          : '$category · ${Uri.tryParse(url)?.host.replaceFirst("www.", "") ?? ""}',
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-    ),
-    onTap: () => open(url),
-  );
+    );
+  }
+
   List<Widget> links(Map<String, String> items) => [
     for (final e in items.entries)
       ListTile(

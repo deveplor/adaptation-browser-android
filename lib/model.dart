@@ -209,15 +209,55 @@ Future<String> getText(String url, {bool release = false}) async {
   }
 }
 
-Future<Map<String, String>> feed(String url) async {
-  final xml = XmlDocument.parse(await getText(url));
-  final links = <String, String>{};
-  for (final e in xml.findAllElements('item').take(8)) {
-    final link = e.getElement('link')?.innerText.trim() ?? '';
-    if (secure(link))
-      links[e.getElement('title')?.innerText.trim() ?? link] = link;
+const worldFeed = 'https://feeds.bbci.co.uk/news/world/rss.xml';
+typedef Story = ({String title, String url, String? image, String source});
+
+List<Story> parseStories(String body, String feedUrl) {
+  final xml = XmlDocument.parse(body);
+  final result = <Story>[];
+  final seen = <String>{};
+  for (final item in xml.descendants.whereType<XmlElement>().where(
+    (n) => n.name.local == 'item' || n.name.local == 'entry',
+  )) {
+    final link = item.getElement('link');
+    final url = (link?.getAttribute('href') ?? link?.innerText ?? '').trim();
+    final title = item.getElement('title')?.innerText.trim() ?? '';
+    if (!secure(url) || title.isEmpty || !seen.add(url)) continue;
+    String? image;
+    for (final n in item.descendants.whereType<XmlElement>()) {
+      if (!['thumbnail', 'content', 'enclosure'].contains(n.name.local))
+        continue;
+      final src = n.getAttribute('url') ?? '';
+      if (!secure(src)) continue;
+      final host = Uri.parse(src).host;
+      if (host == Uri.parse(feedUrl).host ||
+          (feedUrl == worldFeed && host.endsWith('.bbci.co.uk'))) {
+        image = src;
+        break;
+      }
+    }
+    result.add((
+      title: title,
+      url: url,
+      image: image,
+      source: Uri.parse(url).host.replaceFirst('www.', ''),
+    ));
+    if (result.length == 12) break;
   }
-  return links;
+  return result;
+}
+
+Future<List<Story>> feed(String url) async =>
+    parseStories(await getText(url), url);
+
+String searchLabel(String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null) return url;
+  if (engines.values.any((engine) => Uri.parse(engine).host == uri.host)) {
+    final term = uri.queryParameters['q'];
+    if (term != null && term.isNotEmpty) return term;
+  }
+  return uri.host.replaceFirst('www.', '');
 }
 
 const repository = String.fromEnvironment(

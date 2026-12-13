@@ -71,6 +71,13 @@ open class MainActivity : FlutterActivity() {
                         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),83)
                         pending=result
                     }
+                    "voice" -> {
+                        check(pending==null)
+                        val intent=Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                        startActivityForResult(intent,85)
+                        pending=result
+                    }
                     "picture" -> {
                         check(pending==null)
                         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE),82)
@@ -109,9 +116,13 @@ open class MainActivity : FlutterActivity() {
     }
     override fun onActivityResult(code:Int,status:Int,data:Intent?){
         super.onActivityResult(code,status,data)
-        if(code !in 82..84)return
+        if(code !in 82..85)return
         val reply=pending ?: return
         pending=null
+        if(code==85){
+            reply.success(if(status==RESULT_OK) data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() else null)
+            return
+        }
         val uri=data?.data
         if(status!=RESULT_OK || uri==null){reply.success(null);return}
         if(code==83){
