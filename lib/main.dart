@@ -1,0 +1,591 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
+import 'model.dart';
+import 'landscape.dart';
+part 'home.dart';
+part 'panels.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final secret = await device.invokeMethod<bool>('private') ?? false;
+  final raw = await device.invokeMethod<String>('read');
+  final profile = Profile(secret, raw == null ? null : jsonDecode(raw));
+  if (profile.flag('erase')) await clearWeb();
+  final rules = (await rootBundle.loadString(
+    'assets/trackers.txt',
+  )).split(RegExp(r'\s+')).where((s) => s.isNotEmpty).toSet();
+  runApp(Adaptation(profile, rules));
+}
+
+Future<void> clearWeb() async {
+  await CookieManager.instance().deleteAllCookies();
+  await WebStorageManager.instance().deleteAllData();
+  await InAppWebViewController.clearAllCache();
+}
+
+class Adaptation extends StatelessWidget {
+  Adaptation(this.profile, this.rules, {super.key});
+  final Profile profile;
+  final Set<String> rules;
+  final refresh = ValueNotifier(0);
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: refresh,
+    builder: (_, _, _) {
+      final theme =
+          profile.data['theme'] ?? (profile.private ? 'Dark' : 'System');
+      final seed = Color(
+        profile.data['seed'] ?? (profile.private ? 0xff9665df : colors.first),
+      );
+      ThemeData style(Brightness brightness) {
+        final scheme = ColorScheme.fromSeed(
+          seedColor: seed,
+          brightness: brightness,
+        );
+        return ThemeData(
+          useMaterial3: true,
+          colorScheme: scheme,
+          scaffoldBackgroundColor: theme == 'AMOLED'
+              ? Colors.black
+              : brightness == Brightness.light
+              ? const Color(0xfff5f7fb)
+              : scheme.surface,
+          inputDecorationTheme: InputDecorationTheme(
+            filled: true,
+            fillColor: scheme.surfaceContainerLow,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(22),
+              borderSide: BorderSide.none,
+            ),
+          ),
+        );
+      }
+
+      return MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'Adaptation',
+        theme: style(Brightness.light),
+        darkTheme: style(Brightness.dark),
+        themeMode: theme == 'System'
+            ? ThemeMode.system
+            : theme == 'Light'
+            ? ThemeMode.light
+            : ThemeMode.dark,
+        home: Browser(profile, rules, () => refresh.value++),
+      );
+    },
+  );
+}
+
+class Browser extends StatefulWidget {
+  const Browser(this.profile, this.rules, this.retheme, {super.key});
+  final Profile profile;
+  final Set<String> rules;
+  final VoidCallback retheme;
+  @override
+  State<Browser> createState() => BrowserState();
+}
+
+class BrowserState extends State<Browser> with WidgetsBindingObserver {
+  Profile get p => widget.profile;
+  PageTab get tab => p.tab;
+  ColorScheme get palette => Theme.of(context).colorScheme;
+  final address = TextEditingController(), focus = FocusNode();
+  FindInteractionController? _finder;
+  FindInteractionController get find => _finder ??= FindInteractionController();
+  InAppWebViewController? web;
+  Timer? timer;
+  int progress = 100, revision = 0;
+  bool failed = false, finding = false, updating = false;
+  @override
+  void didHaveMemoryPressure() {
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
+    save();
+  }
+
+  Future<Map<String, String>>? news;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    address.text = tab.url;
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    timer?.cancel();
+    address.dispose();
+    focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      save();
+      web?.pause();
+    }
+    if (state == AppLifecycleState.resumed) web?.resume();
+  }
+
+  void save() {
+    final raw = p.encode();
+    if (raw != null) device.invokeMethod('save', raw);
+  }
+
+  void changed([bool theme = false]) {
+    if (!mounted) return;
+    setState(() {});
+    if (theme) widget.retheme();
+    timer?.cancel();
+    timer = Timer(const Duration(milliseconds: 350), save);
+  }
+
+  void toast(String message) {
+    if (mounted)
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<dynamic> native(String method, [String? arg]) async {
+    try {
+      return await device.invokeMethod(method, arg);
+    } catch (_) {
+      toast('Android could not complete this action.');
+    }
+  }
+
+  void switchTo(void Function() action) {
+    focus.unfocus();
+    web = null;
+    _finder = null;
+    revision++;
+    failed = false;
+    finding = false;
+    progress = 100;
+    action();
+    address.text = tab.url;
+    changed();
+  }
+
+  void open(String value) {
+    final url = resolve(value, p.engine);
+    if (url.isEmpty) return;
+    if (blocked(Uri.parse(url).host)) {
+      toast('Blocked by your privacy or focus settings');
+      return;
+    }
+    focus.unfocus();
+    address.text = url;
+    if (web == null || failed) {
+      switchTo(() {
+        tab.url = url;
+        tab.scroll = 0;
+      });
+    } else {
+      web!.loadUrl(urlRequest: URLRequest(url: WebUri(url)));
+    }
+  }
+
+  bool blocked(String host) =>
+      (p.flag('block', true) && matches(host, widget.rules)) ||
+      (p.flag('focus') &&
+          matches(host, {
+            'youtube.com',
+            'instagram.com',
+            'facebook.com',
+            'reddit.com',
+            'tiktok.com',
+            'x.com',
+          }));
+  void home() => switchTo(() {
+    tab.url = '';
+    tab.title = '';
+    tab.scroll = 0;
+  });
+  Future<void> back() async {
+    if (finding) {
+      setState(() => finding = false);
+      await find.clearMatches();
+      return;
+    }
+    final c = web;
+    if (c != null && await c.canGoBack()) {
+      await c.goBack();
+      return;
+    }
+    if (tab.url.isNotEmpty) {
+      home();
+      return;
+    }
+    if (p.tabs.length > 1) {
+      switchTo(() => p.remove(p.index));
+      return;
+    }
+    save();
+    if (p.private) {
+      await native('exit');
+    } else {
+      SystemNavigator.pop();
+    }
+  }
+
+  Future<PermissionResponse> permission(
+    InAppWebViewController c,
+    PermissionRequest req,
+  ) async {
+    final origin = req.origin.toString();
+    PermissionResponse deny() => PermissionResponse(
+      resources: req.resources,
+      action: PermissionResponseAction.DENY,
+    );
+    if (c != web ||
+        !secure(origin) ||
+        !secure(tab.url) ||
+        Uri.parse(origin).origin != Uri.tryParse(tab.url)?.origin)
+      return deny();
+    for (final resource in req.resources) {
+      final name = resource == PermissionResourceType.CAMERA
+          ? 'CAMERA'
+          : resource == PermissionResourceType.MICROPHONE
+          ? 'RECORD_AUDIO'
+          : null;
+      if (name == null) return deny();
+      final key = '$origin / $name';
+      if (p.map('permissions')[key] == 'Block') return deny();
+      if (p.map('permissions')[key] != 'Allow') {
+        final choice = await choose('$origin requests $name', [
+          'Allow once',
+          'Allow',
+          'Block',
+        ]);
+        if (choice == null ||
+            web != c ||
+            !secure(tab.url) ||
+            Uri.parse(tab.url).origin != Uri.parse(origin).origin)
+          return deny();
+        if (choice != 'Allow once') {
+          p.map('permissions')[key] = choice;
+          changed();
+        }
+        if (choice == 'Block') return deny();
+      }
+      if (await native('permission', name) != true ||
+          c != web ||
+          !secure(tab.url) ||
+          Uri.parse(tab.url).origin != Uri.parse(origin).origin)
+        return deny();
+    }
+    return PermissionResponse(
+      resources: req.resources,
+      action: PermissionResponseAction.GRANT,
+    );
+  }
+
+  Widget website() {
+    final t = tab, epoch = revision;
+    bool alive() => mounted && epoch == revision;
+    return InAppWebView(
+      key: ValueKey(epoch),
+      findInteractionController: find,
+      initialUrlRequest: URLRequest(url: WebUri(t.url)),
+      initialSettings: InAppWebViewSettings(
+        useShouldOverrideUrlLoading: true,
+        useShouldInterceptRequest: true,
+        useOnDownloadStart: true,
+        useOnRenderProcessGone: true,
+        safeBrowsingEnabled: true,
+        thirdPartyCookiesEnabled: false,
+        allowFileAccess: false,
+        allowContentAccess: false,
+        allowFileAccessFromFileURLs: false,
+        allowUniversalAccessFromFileURLs: false,
+        javaScriptCanOpenWindowsAutomatically: false,
+        geolocationEnabled: false,
+        cacheEnabled: !p.private,
+        incognito: p.private,
+        preferredContentMode: t.desktop
+            ? UserPreferredContentMode.DESKTOP
+            : UserPreferredContentMode.MOBILE,
+      ),
+      onRenderProcessGone: (c, detail) async {
+        if (alive())
+          setState(() {
+            failed = true;
+            progress = 100;
+            web = null;
+          });
+      },
+      onWebViewCreated: (c) {
+        if (alive()) web = c;
+      },
+      onPermissionRequest: permission,
+      shouldOverrideUrlLoading: (c, action) async {
+        final u = action.request.url;
+        if (u == null || !secure(u.toString()) || blocked(u.host)) {
+          if (action.isForMainFrame) toast('Navigation blocked');
+          return NavigationActionPolicy.CANCEL;
+        }
+        return NavigationActionPolicy.ALLOW;
+      },
+      shouldInterceptRequest: (c, r) async {
+        if (!blocked(r.url.host)) return null;
+        if (alive()) {
+          final counts = p.map('counts');
+          counts[r.url.host] = (counts[r.url.host] ?? 0) + 1;
+          changed();
+        }
+        return WebResourceResponse(
+          contentType: 'text/plain',
+          contentEncoding: 'utf-8',
+          data: Uint8List(0),
+          statusCode: 403,
+          reasonPhrase: 'Blocked',
+          headers: {},
+        );
+      },
+      onLoadStart: (c, u) {
+        if (alive() && u != null) {
+          if (t.url != u.toString()) t.scroll = 0;
+          t.url = u.toString();
+          if (!focus.hasFocus) address.text = t.url;
+          setState(() {
+            failed = false;
+            progress = 0;
+          });
+        }
+      },
+      onUpdateVisitedHistory: (c, u, _) {
+        if (alive() && u != null && secure(u.toString())) {
+          if (t.url != u.toString()) t.scroll = 0;
+          t.url = u.toString();
+          if (!focus.hasFocus) address.text = t.url;
+          changed();
+        }
+      },
+      onTitleChanged: (c, s) {
+        if (alive()) t.title = s ?? '';
+      },
+      onProgressChanged: (c, n) {
+        if (alive()) setState(() => progress = n);
+      },
+      onScrollChanged: (c, x, y) {
+        if (alive()) t.scroll = y;
+      },
+      onLoadStop: (c, u) async {
+        if (!alive() || failed || u == null) return;
+        p.visit(u.toString());
+        progress = 100;
+        changed();
+        if (t.scroll > 0) await c.scrollTo(x: 0, y: t.scroll);
+      },
+      onReceivedError: (c, r, e) {
+        if (alive() && r.isForMainFrame == true)
+          setState(() {
+            failed = true;
+            progress = 100;
+          });
+      },
+      onDownloadStartRequest: (c, r) async {
+        final u = r.url.toString();
+        if (!alive() || !secure(u)) {
+          toast('Requires a direct HTTPS download');
+          return;
+        }
+        if (await choose(
+              'Save to Android Downloads? Files remain on this device.',
+              ['Save', 'Cancel'],
+            ) ==
+            'Save') {
+          final id = await native('download', u);
+          if (id != null) toast('Download queued');
+        }
+      },
+    );
+  }
+
+  Widget search({bool start = false}) => Container(
+    height: 58,
+    decoration: BoxDecoration(
+      color: palette.surfaceContainerLowest,
+      borderRadius: BorderRadius.circular(32),
+      border: Border.all(color: palette.outlineVariant.withValues(alpha: .45)),
+    ),
+    child: TextField(
+      controller: address,
+      focusNode: focus,
+      textInputAction: TextInputAction.go,
+      keyboardType: TextInputType.url,
+      autocorrect: false,
+      enableSuggestions: false,
+      onTap: () => address.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: address.text.length,
+      ),
+      onSubmitted: open,
+      decoration: InputDecoration(
+        hintText: 'Search or enter URL',
+        filled: false,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        prefixIcon: Icon(
+          start ? Icons.search_rounded : Icons.lock_outline_rounded,
+          size: 21,
+        ),
+        suffixIcon: IconButton(
+          tooltip: start ? 'Search' : 'Reload',
+          icon: Icon(
+            start ? Icons.arrow_forward_rounded : Icons.refresh_rounded,
+            color: palette.primary,
+          ),
+          onPressed: () => start
+              ? open(address.text)
+              : failed
+              ? switchTo(() {})
+              : web?.reload(),
+        ),
+      ),
+    ),
+  );
+  Widget nav() {
+    final options = <String, (IconData, VoidCallback)>{
+      'Back': (Icons.arrow_back_rounded, back),
+      'Forward': (
+        Icons.arrow_forward_rounded,
+        () {
+          web?.goForward();
+        },
+      ),
+      'Home': (Icons.home_outlined, home),
+      'Bookmarks': (Icons.bookmark_border, () => library('Bookmarks')),
+      'New tab': (Icons.add, () => switchTo(() => p.add())),
+      'Tabs': (Icons.tab_outlined, grid),
+      'Menu': (Icons.more_horiz_rounded, menu),
+    };
+    return GestureDetector(
+      onHorizontalDragEnd: (d) {
+        if (d.primaryVelocity!.abs() > 130)
+          switchTo(
+            () => p.index =
+                (p.index + (d.primaryVelocity! < 0 ? 1 : -1)) % p.tabs.length,
+          );
+      },
+      child: ColoredBox(
+        color: palette.surfaceContainerLowest,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            for (final k in [
+              'Back',
+              p.data['nav'] ?? 'Forward',
+              'Home',
+              'Tabs',
+              'Menu',
+            ])
+              IconButton(
+                tooltip: k,
+                onPressed: options[k]!.$2,
+                icon: k == 'Tabs'
+                    ? Badge(
+                        label: Text('${p.tabs.length}'),
+                        child: const Icon(Icons.tab_outlined),
+                      )
+                    : Icon(
+                        options[k]!.$1,
+                        color: k == 'Home' && tab.url.isEmpty
+                            ? palette.primary
+                            : null,
+                      ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final start = tab.url.isEmpty, top = p.flag('top');
+    final bar = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: search(),
+    );
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (did, _) {
+        if (!did) back();
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: Column(
+            children: [
+              if (!start && top) bar,
+              if (p.private)
+                Container(
+                  width: double.infinity,
+                  color: palette.secondaryContainer,
+                  child: TextButton.icon(
+                    onPressed: () => native('exit'),
+                    icon: const Icon(Icons.visibility_off_outlined),
+                    label: const Text('Private session  |  Close all'),
+                  ),
+                ),
+              if (finding)
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        autofocus: true,
+                        decoration: const InputDecoration(
+                          hintText: 'Find in page',
+                        ),
+                        onChanged: (s) => find.findAll(find: s),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => find.findNext(forward: false),
+                      icon: const Icon(Icons.expand_less),
+                    ),
+                    IconButton(
+                      onPressed: () => find.findNext(forward: true),
+                      icon: const Icon(Icons.expand_more),
+                    ),
+                    IconButton(onPressed: back, icon: const Icon(Icons.close)),
+                  ],
+                ),
+              SizedBox(
+                height: 2,
+                child: progress < 100
+                    ? LinearProgressIndicator(value: progress / 100)
+                    : null,
+              ),
+              Expanded(
+                child: start
+                    ? homepage()
+                    : failed
+                    ? Center(
+                        child: FilledButton.icon(
+                          onPressed: () => switchTo(() {}),
+                          icon: const Icon(Icons.refresh),
+                          label: const Text('Page unavailable - Retry'),
+                        ),
+                      )
+                    : website(),
+              ),
+              if (!start && !top) bar,
+              nav(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

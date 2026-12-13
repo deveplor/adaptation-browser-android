@@ -1,0 +1,22 @@
+name: browser
+description: Adaptation for Android
+version: 1.0.0+1
+publish_to: none
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_inappwebview: ^6.1.5
+  crypto: ^3.0.7
+  xml: ^6.6.1
+  ffi: ^2.1.4
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/trackers.txt

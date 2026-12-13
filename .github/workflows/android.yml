@@ -1,0 +1,41 @@
+name: Android development
+on:
+  workflow_dispatch:
+  push:
+    paths: ['lib/**','assets/**','android/**','test/**','integration_test/**','test_driver/**','tool/**','pubspec.*','analysis_options.yaml','.github/**']
+  pull_request:
+    paths: ['lib/**','assets/**','android/**','test/**','integration_test/**','test_driver/**','tool/**','pubspec.*','analysis_options.yaml','.github/**']
+permissions:
+  contents: read
+concurrency:
+  group: dev-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Analyze and test
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter analyze --no-pub | tee reports/analysis.txt
+          flutter test --no-pub --machine > reports/tests.jsonl
+      - run: flutter build apk --debug --no-pub --dart-define=REPOSITORY=${{ github.repository }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: debug-and-reports
+          path: |
+            build/app/outputs/flutter-apk/app-debug.apk
+            reports/
+  smoke:
+    needs: build
+    uses: ./.github/workflows/device.yml
+    with:
+      api: 35
+      profile: pixel_6
+      size: 1080x2400
+      density: 420

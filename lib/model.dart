@@ -1,0 +1,261 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/services.dart';
+import 'package:crypto/crypto.dart';
+import 'package:xml/xml.dart';
+
+const device = MethodChannel('adaptation/device');
+const engines = {
+  'Brave': 'https://search.brave.com/search?q=',
+  'DuckDuckGo': 'https://duckduckgo.com/?q=',
+  'Google': 'https://www.google.com/search?q=',
+  'Bing': 'https://www.bing.com/search?q=',
+  'Perplexity': 'https://www.perplexity.ai/search?q=',
+};
+const modes = [
+  'Minimal',
+  'Discover',
+  'Productivity',
+  'Student',
+  'Developer',
+  'Custom',
+];
+const wallpapers = [
+  'Twilight',
+  'Ocean',
+  'Cosmic',
+  'Forest',
+  'Sunset',
+  'Aurora',
+];
+const colors = [
+  0xff4862ef,
+  0xff197fb5,
+  0xff8365cd,
+  0xff238365,
+  0xffb86143,
+  0xff4377a6,
+];
+const defaults = {
+  'Google': 'https://www.google.com',
+  'YouTube': 'https://www.youtube.com',
+  'GitHub': 'https://github.com',
+};
+bool secure(String s) {
+  final u = Uri.tryParse(s);
+  return u != null &&
+      u.scheme == 'https' &&
+      u.host.isNotEmpty &&
+      u.userInfo.isEmpty &&
+      !s.contains('\\');
+}
+
+String resolve(String input, String engine) {
+  final s = input.trim();
+  if (s.isEmpty) return '';
+  if (RegExp(r'^[a-z][a-z0-9+.-]*:', caseSensitive: false).hasMatch(s) &&
+      !s.startsWith('https://') &&
+      !s.startsWith('http://') &&
+      !RegExp(r'^[\w.-]+:\d+(/|$)').hasMatch(s))
+    return '';
+  if (!s.contains(RegExp(r'\s'))) {
+    final url = s.startsWith('http://')
+        ? 'https://${s.substring(7)}'
+        : s.startsWith('https://')
+        ? s
+        : 'https://$s';
+    if (secure(url) &&
+        (Uri.parse(url).host.contains('.') || s.startsWith('https://')))
+      return url;
+  }
+  return (engines[engine] ?? engines.values.first) +
+      Uri.encodeQueryComponent(s);
+}
+
+bool matches(String host, Set<String> rules) {
+  var value = host.toLowerCase().replaceFirst(RegExp(r'\.$'), '');
+  while (value.isNotEmpty) {
+    if (rules.contains(value)) return true;
+    final i = value.indexOf('.');
+    if (i < 0) break;
+    value = value.substring(i + 1);
+  }
+  return false;
+}
+
+class PageTab {
+  PageTab([this.url = '', this.group = 'General', this.desktop = false]);
+  String url, group, title = '';
+  bool desktop;
+  int scroll = 0;
+  Map<String, dynamic> json() => {
+    'url': url,
+    'group': group,
+    'desktop': desktop,
+    'scroll': scroll,
+  };
+}
+
+class Profile {
+  Profile(this.private, [Map<String, dynamic>? saved])
+    : data = private ? {} : saved ?? {} {
+    data.putIfAbsent('shortcuts', () => Map.of(defaults));
+    for (final t in data['tabs'] ?? []) {
+      if (t['url'] == '' || secure(t['url']))
+        tabs.add(
+          PageTab(t['url'], t['group'], t['desktop'])
+            ..scroll = t['scroll'] ?? 0,
+        );
+    }
+    if (tabs.isEmpty) tabs.add(PageTab());
+    index = ((data['index'] ?? 0) as int).clamp(0, tabs.length - 1);
+  }
+  final bool private;
+  final Map<String, dynamic> data;
+  final tabs = <PageTab>[];
+  int index = 0;
+  PageTab get tab => tabs[index];
+  String get mode => data['mode'] ?? 'Minimal';
+  String get engine => data['engine'] ?? 'Brave';
+  bool flag(String k, [bool fallback = false]) => data[k] ?? fallback;
+  Map map(String k) => data.putIfAbsent(k, () => <String, dynamic>{});
+  List list(String k) => data.putIfAbsent(k, () => []);
+  void add([String url = '']) {
+    tabs.add(PageTab(url, tab.group));
+    index = tabs.length - 1;
+  }
+
+  void remove(int i) {
+    tabs.removeAt(i);
+    if (tabs.isEmpty) tabs.add(PageTab());
+    if (i < index) index--;
+    index = index.clamp(0, tabs.length - 1);
+  }
+
+  void visit(String url) {
+    if (!private && secure(url) && !flag('erase')) {
+      final h = list('history');
+      h.remove(url);
+      h.insert(0, url);
+      if (h.length > 500) h.removeLast();
+    }
+  }
+
+  String? encode() {
+    if (private) return null;
+    return jsonEncode({
+      ...data,
+      'index': index,
+      'tabs': flag('erase') || !flag('restore', true)
+          ? []
+          : tabs.map((t) => t.json()).toList(),
+      'history': flag('erase') ? [] : list('history'),
+    });
+  }
+}
+
+bool newer(String tag, String current) {
+  List<int> parts(String v) =>
+      v.replaceFirst(RegExp('^v'), '').split('.').map(int.parse).toList();
+  if (!RegExp(r'^v?\d+\.\d+\.\d+$').hasMatch(tag)) return false;
+  final a = parts(tag), b = parts(current);
+  for (int i = 0; i < 3; i++) {
+    if (a[i] != b[i]) return a[i] > b[i];
+  }
+  return false;
+}
+
+Future<HttpClientResponse> fetch(
+  HttpClient client,
+  String address, {
+  bool release = false,
+}) async {
+  var url = Uri.parse(address);
+  for (int i = 0; i < 6; i++) {
+    if (!secure(url.toString()) ||
+        release &&
+            !(url.host == 'github.com' ||
+                url.host == 'api.github.com' ||
+                url.host.endsWith('.githubusercontent.com')))
+      throw const FormatException('Unsafe URL');
+    final req = await client.getUrl(url);
+    req.followRedirects = false;
+    final res = await req.close().timeout(const Duration(seconds: 25));
+    if (res.statusCode == 200) return res;
+    if (!res.isRedirect) throw HttpException('HTTP ${res.statusCode}');
+    url = url.resolve(res.headers.value('location')!);
+    await res.drain<void>();
+  }
+  throw const HttpException('Too many redirects');
+}
+
+Future<String> getText(String url, {bool release = false}) async {
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+  try {
+    final bytes = BytesBuilder();
+    await for (final chunk in (await fetch(
+      client,
+      url,
+      release: release,
+    )).timeout(const Duration(seconds: 20))) {
+      bytes.add(chunk);
+      if (bytes.length > 2000000)
+        throw const FormatException('Response too large');
+    }
+    return utf8.decode(bytes.takeBytes());
+  } finally {
+    client.close(force: true);
+  }
+}
+
+Future<Map<String, String>> feed(String url) async {
+  final xml = XmlDocument.parse(await getText(url));
+  final links = <String, String>{};
+  for (final e in xml.findAllElements('item').take(8)) {
+    final link = e.getElement('link')?.innerText.trim() ?? '';
+    if (secure(link))
+      links[e.getElement('title')?.innerText.trim() ?? link] = link;
+  }
+  return links;
+}
+
+const repository = String.fromEnvironment(
+  'REPOSITORY',
+  defaultValue: 'deveplor/adaptation-browser-android',
+);
+Future<Map> latest() async => jsonDecode(
+  await getText(
+    'https://api.github.com/repos/$repository/releases/latest',
+    release: true,
+  ),
+);
+Future<void> verifiedDownload(Map release) async {
+  final apk = (release['assets'] as List).firstWhere(
+    (a) => a['name'] == 'Adaptation.apk',
+  );
+  final hash = apk['digest'] as String;
+  if (!RegExp(r'^sha256:[a-f0-9]{64}$').hasMatch(hash))
+    throw const FormatException('Missing integrity digest');
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+  final file = File('${await device.invokeMethod('folder')}/verified.apk');
+  try {
+    final res = await fetch(client, apk['browser_download_url'], release: true);
+    var size = 0;
+    await res
+        .timeout(const Duration(seconds: 45))
+        .map((chunk) {
+          size += chunk.length;
+          if (size > 300000000) throw const FormatException();
+          return chunk;
+        })
+        .pipe(file.openWrite());
+    if (size != apk['size'] ||
+        'sha256:${await sha256.bind(file.openRead()).first}' != hash)
+      throw const FormatException('Integrity check failed');
+    await device.invokeMethod('export');
+  } finally {
+    client.close(force: true);
+    if (await file.exists()) await file.delete();
+  }
+}

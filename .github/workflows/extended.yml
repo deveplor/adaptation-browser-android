@@ -1,0 +1,23 @@
+name: Extended Android matrix
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: extended-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  matrix:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {api: 29, profile: pixel_2, size: 720x1280, density: 320}
+          - {api: 33, profile: pixel_6, size: 1080x2400, density: 420}
+          - {api: 35, profile: pixel_6, size: 1600x2560, density: 280}
+          - {api: 36, profile: pixel_6, size: 2400x1080, density: 420}
+    uses: ./.github/workflows/device.yml
+    with:
+      api: ${{ matrix.api }}
+      profile: ${{ matrix.profile }}
+      size: ${{ matrix.size }}
+      density: ${{ matrix.density }}

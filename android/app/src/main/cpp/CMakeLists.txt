@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22)
+project(adaptation C)
+add_library(adaptation SHARED wallpaper.c)
+target_link_libraries(adaptation m)
+target_link_options(adaptation PRIVATE "-Wl,-z,max-page-size=16384")

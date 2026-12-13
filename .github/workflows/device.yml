@@ -1,0 +1,37 @@
+name: Android device checks
+on:
+  workflow_call:
+    inputs:
+      api: {type: number, required: true}
+      profile: {type: string, required: true}
+      size: {type: string, required: true}
+      density: {type: number, required: true}
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ inputs.api }}
+          arch: x86_64
+          target: google_apis
+          profile: ${{ inputs.profile }}
+          disable-animations: true
+          script: bash tool/device.sh ${{ inputs.size }} ${{ inputs.density }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ inputs.api }}-${{ inputs.size }}
+          path: |
+            reports/
+            screenshots/
