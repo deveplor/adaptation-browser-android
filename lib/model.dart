@@ -89,6 +89,7 @@ class PageTab {
   String url, group, title = '';
   bool desktop;
   int scroll = 0;
+  String? selection;
   Map<String, dynamic> json() => {
     'url': url,
     'group': group,
@@ -100,6 +101,7 @@ class PageTab {
 class Profile {
   Profile(this.private, [Map<String, dynamic>? saved])
     : data = private ? {} : saved ?? {} {
+    if (data['layout'] == 'Compact') data['layout'] = 'List';
     final oldFeed = data.remove('rss');
     if (oldFeed != null && oldFeed != worldFeed) data['news'] = false;
     data.putIfAbsent('shortcuts', () => Map.of(defaults));
@@ -113,6 +115,31 @@ class Profile {
     if (tabs.isEmpty) tabs.add(PageTab());
     index = ((data['index'] ?? 0) as int).clamp(0, tabs.length - 1);
   }
+  int? systemSeed;
+  bool lowMemory = false, lowPower = false, slow = false, metered = true;
+  bool get saving =>
+      flag('saver') ||
+      data['performance'] == 'Efficient' ||
+      (flag('adaptive', true) && (lowPower || lowMemory));
+  bool get dataSaver => flag('lightPages', true) && slow;
+  bool get mayDownloadUpdate =>
+      !private &&
+      flag('autoUpdate', true) &&
+      !metered &&
+      !slow &&
+      !lowPower &&
+      !flag('saver');
+  bool checkDue(int now) {
+    final last = data['lastCheck'] as int? ?? 0;
+    return !private &&
+        flag('autoUpdate', true) &&
+        (last == 0 ||
+            now < last ||
+            now - last >= const Duration(hours: 6).inMilliseconds);
+  }
+
+  bool showRelease = false;
+  final loadedFonts = <String, String>{};
   bool needsSetup = false;
   String displayName = 'Personal';
   final bool private;
@@ -302,10 +329,20 @@ Future<Map> latest() async => jsonDecode(
     release: true,
   ),
 );
-Future<void> verifiedDownload(Map release) async {
+Future<void> verifiedDownload(
+  Map release, {
+  required bool Function() canInstall,
+}) async {
   final apk = (release['assets'] as List).firstWhere(
     (a) => a['name'] == 'Adaptation.apk',
   );
+  final tag = release['tag_name'];
+  if (apk['browser_download_url'] !=
+          'https://github.com/$repository/releases/download/$tag/Adaptation.apk' ||
+      apk['size'] is! int ||
+      apk['size'] <= 0 ||
+      apk['size'] > 300000000)
+    throw const FormatException('Unexpected asset');
   final hash = apk['digest'] as String;
   if (!RegExp(r'^sha256:[a-f0-9]{64}$').hasMatch(hash))
     throw const FormatException('Missing integrity digest');
@@ -325,7 +362,8 @@ Future<void> verifiedDownload(Map release) async {
     if (size != apk['size'] ||
         'sha256:${await sha256.bind(file.openRead()).first}' != hash)
       throw const FormatException('Integrity check failed');
-    await device.invokeMethod('export');
+    if (canInstall())
+      await device.invokeMethod('installUpdate', release['tag_name']);
   } finally {
     client.close(force: true);
     if (await file.exists()) await file.delete();

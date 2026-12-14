@@ -142,6 +142,22 @@ open class MainActivity : FlutterActivity() {
                         backupText=if(save)arg else null
                         pending=result
                     }
+                    "readFont", "pickFont" -> {
+                        check(!secret && arg in listOf("arial","times","custom"))
+                        val file=File(filesDir,"home_${slot}_$arg.font")
+                        if(call.method=="readFont") {
+                            Thread {
+                                val bytes=runCatching { if(file.length() in 1L..8388608L) file.readBytes() else null }.getOrNull()
+                                runOnUiThread { result.success(bytes) }
+                            }.start()
+                        } else {
+                            check(pending==null)
+                            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT)
+                                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),84)
+                            backupText=arg
+                            pending=result
+                        }
+                    }
                     "voice" -> {
                         check(pending==null)
                         val intent=Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -173,16 +189,33 @@ open class MainActivity : FlutterActivity() {
                         require(uri.scheme=="https" && !uri.host.isNullOrEmpty())
                         val name=(uri.lastPathSegment ?: "download").replace(Regex("[^a-zA-Z0-9._-]"),"_").takeLast(100)
                         val req=DownloadManager.Request(uri).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,System.currentTimeMillis().toString()+"-"+name)
+                            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,"Adaptation/"+category(name)+"/"+System.currentTimeMillis().toString()+"-"+name)
                         result.success(getSystemService(DownloadManager::class.java).enqueue(req))
                     }
                     "downloads" -> {startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS));result.success(null)}
-                    "folder" -> result.success(cacheDir.absolutePath)
-                    "export" -> {
-                        check(pending==null)
-                        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/vnd.android.package-archive")
-                            .putExtra(Intent.EXTRA_TITLE,"Adaptation.apk"),84)
-                        pending=result
+                    "conditions" -> result.success(conditions())
+                    "folder" -> {
+                        check(!secret)
+                        result.success(File(cacheDir,"updates_$slot").apply { mkdirs() }.absolutePath)
+                    }
+                    "canInstall" -> result.success(!secret && packageManager.canRequestPackageInstalls())
+                    "installSettings" -> {
+                        check(!secret)
+                        startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:$packageName")))
+                        result.success(null)
+                    }
+                    "installUpdate" -> {
+                        check(!secret)
+                        val apk=File(cacheDir,"updates_$slot/verified.apk")
+                        Thread {
+                            try {
+                                stageUpdate(apk,arg)
+                                runOnUiThread { result.success(true) }
+                            } catch(e: Exception) {
+                                runOnUiThread { result.error("update","Unable to install verified update",null) }
+                            }
+                        }.start()
                     }
                     else -> result.notImplemented()
                 }
@@ -215,8 +248,30 @@ open class MainActivity : FlutterActivity() {
         }
         Thread {
             try {
-                val file=File(cacheDir,"verified.apk")
-                if(code==88){
+
+                if(code==84){
+                    require(!secret && uri.scheme=="content" && payload in listOf("arial","times","custom"))
+                    val buffer=java.io.ByteArrayOutputStream()
+                    requireNotNull(contentResolver.openInputStream(uri)).use { stream ->
+                        val chunk=ByteArray(32768)
+                        while(true){
+                            val n=stream.read(chunk)
+                            if(n<0)break
+                            require(buffer.size()+n<=8388608)
+                            buffer.write(chunk,0,n)
+                        }
+                    }
+                    val bytes=buffer.toByteArray()
+                    require(java.nio.ByteBuffer.wrap(bytes).int in listOf(0x00010000,0x4F54544F))
+                    val direct=java.nio.ByteBuffer.allocateDirect(bytes.size)
+                    direct.put(bytes).rewind()
+                    android.graphics.fonts.Font.Builder(direct).build()
+                    val file=android.util.AtomicFile(File(filesDir,"home_${slot}_$payload.font"))
+                    val output=file.startWrite()
+                    try { output.write(bytes); file.finishWrite(output) }
+                    catch(e:Exception){file.failWrite(output);throw e}
+                    runOnUiThread { reply.success(bytes) }
+                }else if(code==88){
                     val bytes=android.util.Base64.decode(requireNotNull(payload),android.util.Base64.DEFAULT)
                     requireNotNull(contentResolver.openOutputStream(uri,"wt")).use {it.write(bytes)}
                     runOnUiThread {reply.success(true)}
@@ -236,14 +291,6 @@ open class MainActivity : FlutterActivity() {
                         result.toString()
                     }
                     runOnUiThread {reply.success(text)}
-                }else if(code==84){
-                    val info=packageManager.getPackageArchiveInfo(file.absolutePath,android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
-                    val own=packageManager.getPackageInfo(packageName,android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
-                    require(info!=null && info.packageName==packageName && info.longVersionCode>own.longVersionCode)
-                    val installed=requireNotNull(own.signingInfo).apkContentsSigners.toSet()
-                    require(installed.isNotEmpty() && requireNotNull(info.signingInfo).apkContentsSigners.toSet()==installed)
-                    requireNotNull(contentResolver.openOutputStream(uri)).use { out -> file.inputStream().use { it.copyTo(out) } }
-                    runOnUiThread {reply.success(true)}
                 }else{
                     val src=android.graphics.ImageDecoder.createSource(contentResolver,uri)
                     val bitmap=android.graphics.ImageDecoder.decodeBitmap(src){decoder,info,_ ->

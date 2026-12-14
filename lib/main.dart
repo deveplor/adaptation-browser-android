@@ -5,6 +5,8 @@ import 'package:crypto/crypto.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart'
+    show LicenseRegistry, LicenseEntryWithLineBreaks;
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'model.dart';
@@ -15,9 +17,20 @@ part 'photo.dart';
 part 'panels.dart';
 part 'private.dart';
 part 'setup.dart';
+part 'adaptive.dart';
+part 'switcher.dart';
+part 'appearance.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    for (final font in bundledFonts) {
+      final license = await rootBundle.loadString(
+        'assets/fonts/${font.toLowerCase()}-OFL.txt',
+      );
+      yield LicenseEntryWithLineBreaks([font], license);
+    }
+  });
   final secret = await device.invokeMethod<bool>('private') ?? false;
   final raw = await device.invokeMethod<String>('read');
   final profile = Profile(secret, raw == null ? null : jsonDecode(raw));
@@ -25,6 +38,8 @@ Future<void> main() async {
     final catalog = await device.invokeListMethod<dynamic>('profiles');
     if (catalog != null) profile.displayName = catalog[1][catalog[0]];
     profile.needsSetup = raw == null;
+    profile.showRelease = profile.data['seenRelease'] != releaseVersion;
+    await restoreFonts(profile);
   }
   if (profile.flag('erase')) await clearWeb();
   final rules = (await rootBundle.loadString(
@@ -51,10 +66,12 @@ class Adaptation extends StatelessWidget {
       final theme =
           profile.data['theme'] ?? (profile.private ? 'Dark' : 'System');
       final seed = Color(
-        profile.data['seed'] ?? (profile.private ? 0xff9665df : colors.first),
+        (profile.flag('dynamic') ? profile.systemSeed : null) ??
+            profile.data['seed'] ??
+            (profile.private ? 0xff9665df : colors.first),
       );
       PaintingBinding.instance.imageCache.maximumSizeBytes =
-          switch (profile.data['performance']) {
+          switch (profile.saving ? 'Efficient' : profile.data['performance']) {
             'Efficient' => 32 << 20,
             'Performance' => 128 << 20,
             _ => 64 << 20,
@@ -86,9 +103,18 @@ class Adaptation extends StatelessWidget {
       return MaterialApp(
         debugShowCheckedModeBanner: false,
         title: 'Adaptation',
-        builder: (_, child) => profile.private
-            ? PrivateGuard(key: privateGuard, child: child!)
-            : child!,
+        builder: (ctx, child) => MediaQuery(
+          data: MediaQuery.of(ctx).copyWith(
+            disableAnimations:
+                profile.saving || MediaQuery.disableAnimationsOf(ctx),
+          ),
+          child: (profile.private
+              ? PrivateGuard(key: privateGuard, child: child!)
+              : child!),
+        ),
+        themeAnimationDuration: profile.saving
+            ? Duration.zero
+            : kThemeAnimationDuration,
         theme: style(Brightness.light),
         darkTheme: style(Brightness.dark),
         themeMode: theme == 'System'
@@ -120,7 +146,18 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
   FindInteractionController? _finder;
   FindInteractionController get find => _finder ??= FindInteractionController();
   InAppWebViewController? web;
-  Timer? timer;
+  Timer? timer, monitor;
+  PageTab? companion;
+  InAppWebViewController? sideWeb;
+  bool sideFailed = false, hidden = false, foreground = true;
+  double fraction = .5;
+  bool get reach => p.flag('reach');
+  bool get floating => reach || p.data['toolbar'] == 'Floating';
+  bool get upper => !reach && p.data['toolbar'] == 'Top';
+  bool get lowerAddress => reach || p.data['address'] == 'Bottom';
+  Widget sidePage() => webContent(companion!);
+  void refreshUI() => setState(() {});
+
   int progress = 100, revision = 0;
   bool failed = false, finding = false, updating = false;
   @override
@@ -135,25 +172,51 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (!p.private && p.showRelease) {
+      p.showRelease = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) whatsNew();
+      });
+    }
+    if (Platform.isAndroid) {
+      startMonitor();
+      WidgetsBinding.instance.addPostFrameCallback((_) => sample());
+    }
+  }
+
+  void startMonitor() {
+    monitor?.cancel();
+    monitor = Timer.periodic(
+      Duration(minutes: p.saving ? 5 : 2),
+      (_) => sample(),
+    );
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    monitor?.cancel();
     timer?.cancel();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    foreground = state == AppLifecycleState.resumed;
     if (state == AppLifecycleState.paused) {
-      if (p.data['performance'] == 'Efficient')
-        PaintingBinding.instance.imageCache.clear();
+      monitor?.cancel();
+      sideWeb?.pause();
+      if (p.saving) PaintingBinding.instance.imageCache.clear();
       save();
       web?.pause();
     }
     if (state == AppLifecycleState.resumed) {
       web?.resume();
+      sideWeb?.resume();
+      if (Platform.isAndroid) {
+        startMonitor();
+        sample();
+      }
       if (mounted && tab.url.isEmpty) setState(() {});
     }
   }
@@ -187,13 +250,19 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
   }
 
   void switchTo(void Function() action) {
+    tab.selection = null;
     web = null;
     _finder = null;
     revision++;
+    hidden = false;
     failed = false;
     finding = false;
     progress = 100;
     action();
+    if (companion == tab || !p.tabs.contains(companion) || tab.url.isEmpty) {
+      companion = null;
+      sideWeb = null;
+    }
     changed();
   }
 
@@ -239,6 +308,10 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
     tab.scroll = 0;
   });
   Future<void> back() async {
+    if (companion != null && !finding) {
+      endSplit();
+      return;
+    }
     if (finding) {
       setState(() => finding = false);
       await find.clearMatches();
@@ -318,12 +391,40 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
     );
   }
 
-  Widget website() {
-    final t = tab, epoch = revision;
-    bool alive() => mounted && epoch == revision;
+  Widget website() => webContent(tab);
+  Widget webContent(PageTab t) {
+    final side = t != tab;
+    final epoch = revision;
+    bool alive() => mounted && (side ? companion == t : epoch == revision);
+    InAppWebViewController? controller = side ? sideWeb : web;
+
     return InAppWebView(
-      key: ValueKey(epoch),
-      findInteractionController: find,
+      key: side ? ObjectKey(t) : ValueKey(epoch),
+      contextMenu: ContextMenu(
+        onCreateContextMenu: (_) async {
+          t.selection = null;
+          t.selection = await controller?.getSelectedText();
+        },
+        menuItems: [
+          ContextMenuItem(
+            id: 421,
+            title: 'Search in split view',
+            action: () async {
+              final text = (t.selection ?? await controller?.getSelectedText())
+                  ?.trim();
+              t.selection = null;
+              if (!alive() || text == null || text.isEmpty) return;
+              final url = engines[p.engine]! + Uri.encodeQueryComponent(text);
+              if (side) {
+                open(url);
+              } else {
+                split(url);
+              }
+            },
+          ),
+        ],
+      ),
+      findInteractionController: side ? null : find,
       initialUrlRequest: URLRequest(url: WebUri(t.url)),
       initialSettings: InAppWebViewSettings(
         useShouldOverrideUrlLoading: true,
@@ -340,7 +441,7 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
         javaScriptCanOpenWindowsAutomatically: false,
         geolocationEnabled: false,
         cacheEnabled: !p.private && p.data['performance'] != 'Efficient',
-        loadsImagesAutomatically: true,
+        loadsImagesAutomatically: !p.dataSaver,
         javaScriptEnabled: !p.flag('noScript'),
         incognito: p.private,
         preferredContentMode: t.desktop
@@ -350,13 +451,25 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
       onRenderProcessGone: (c, detail) async {
         if (alive())
           setState(() {
+            if (side) {
+              sideFailed = true;
+              sideWeb = null;
+              return;
+            }
             failed = true;
             progress = 100;
             web = null;
           });
       },
       onWebViewCreated: (c) {
-        if (alive()) web = c;
+        controller = c;
+        if (alive()) {
+          if (side) {
+            sideWeb = c;
+          } else {
+            web = c;
+          }
+        }
       },
       onPermissionRequest: permission,
       shouldOverrideUrlLoading: (c, action) async {
@@ -385,9 +498,16 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
       },
       onLoadStart: (c, u) {
         if (alive() && u != null) {
-          if (t.url != u.toString()) t.scroll = 0;
+          if (t.url != u.toString()) {
+            t.scroll = 0;
+            t.selection = null;
+          }
           t.url = u.toString();
           setState(() {
+            if (side) {
+              sideFailed = false;
+              return;
+            }
             failed = false;
             progress = 0;
           });
@@ -395,7 +515,10 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
       },
       onUpdateVisitedHistory: (c, u, _) {
         if (alive() && u != null && secure(u.toString())) {
-          if (t.url != u.toString()) t.scroll = 0;
+          if (t.url != u.toString()) {
+            t.scroll = 0;
+            t.selection = null;
+          }
           t.url = u.toString();
           syncSearchBar(c, t.url);
           changed();
@@ -405,22 +528,30 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
         if (alive()) t.title = s ?? '';
       },
       onProgressChanged: (c, n) {
-        if (alive()) setState(() => progress = n);
+        if (alive() && !side) setState(() => progress = n);
       },
       onScrollChanged: (c, x, y) {
-        if (alive()) t.scroll = y;
+        if (alive()) {
+          if (!side) scrollBar(t.scroll, y);
+          t.scroll = y;
+        }
       },
       onLoadStop: (c, u) async {
         if (!alive() || failed || u == null) return;
         syncSearchBar(c, u.toString());
         p.visit(u.toString());
-        progress = 100;
+        if (!side) progress = 100;
         changed();
         if (t.scroll > 0) await c.scrollTo(x: 0, y: t.scroll);
       },
       onReceivedError: (c, r, e) {
         if (alive() && r.isForMainFrame == true)
           setState(() {
+            if (side) {
+              sideFailed = true;
+              sideWeb = null;
+              return;
+            }
             failed = true;
             progress = 100;
           });
@@ -473,6 +604,7 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
         tab.url.isEmpty ? Icons.home_rounded : Icons.home_outlined,
         home,
       ),
+      'Split view': (Icons.vertical_split_outlined, splitPrompt),
       'Bookmarks': (Icons.bookmark_border, () => library('Bookmarks')),
       'New tab': (Icons.add, () => switchTo(() => p.add())),
       'Tabs': (Icons.tab_outlined, grid),
@@ -489,15 +621,20 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
       behavior: HitTestBehavior.opaque,
       child: Material(
         color: palette.surfaceContainerLowest,
+        borderRadius: floating ? BorderRadius.circular(32) : null,
+        clipBehavior: Clip.antiAlias,
         elevation: 8,
         shadowColor: palette.shadow.withValues(alpha: .24),
         surfaceTintColor: Colors.transparent,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: palette.outlineVariant)),
+            border: floating
+                ? null
+                : Border(top: BorderSide(color: palette.outlineVariant)),
           ),
           child: SafeArea(
             top: false,
+            bottom: false,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Row(
@@ -505,14 +642,17 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
                 children: [
                   for (final k in [
                     'Back',
-                    p.data['nav'] ?? 'Forward',
+                    secondButton,
                     'Home',
                     'Tabs',
                     'Menu',
                   ])
                     IconButton(
                       tooltip: k,
-                      onPressed: options[k]!.$2,
+                      onPressed: () {
+                        recordUse(k);
+                        options[k]!.$2();
+                      },
                       style: IconButton.styleFrom(
                         minimumSize: const Size(48, 48),
                         foregroundColor: k == 'Home'
@@ -577,18 +717,41 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
             )
           : resultsBar(engine),
     );
+    final content = start
+        ? homepage()
+        : failed
+        ? Center(
+            child: FilledButton.icon(
+              onPressed: () => switchTo(() {}),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Page unavailable - Retry'),
+            ),
+          )
+        : p.private && p.flag('letterbox')
+        ? LayoutBuilder(
+            builder: (_, box) {
+              final w = box.maxWidth, h = box.maxHeight;
+              return Center(
+                child: SizedBox(
+                  width: w < 200 ? w : (w ~/ 200) * 200.0,
+                  height: h < 100 ? h : (h ~/ 100) * 100.0,
+                  child: website(),
+                ),
+              );
+            },
+          )
+        : website();
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (did, _) {
         if (!did) back();
       },
       child: Scaffold(
-        bottomNavigationBar: nav(),
+        resizeToAvoidBottomInset: true,
         body: SafeArea(
-          bottom: false,
           child: Column(
             children: [
-              SizedBox(child: start ? null : bar),
+              if (upper) dock(),
               if (p.private)
                 Material(
                   color: palette.secondaryContainer,
@@ -643,32 +806,8 @@ class BrowserState extends State<Browser> with WidgetsBindingObserver {
                     ? LinearProgressIndicator(value: progress / 100)
                     : null,
               ),
-              Expanded(
-                child: start
-                    ? homepage()
-                    : failed
-                    ? Center(
-                        child: FilledButton.icon(
-                          onPressed: () => switchTo(() {}),
-                          icon: const Icon(Icons.refresh),
-                          label: const Text('Page unavailable - Retry'),
-                        ),
-                      )
-                    : p.private && p.flag('letterbox')
-                    ? LayoutBuilder(
-                        builder: (_, box) {
-                          final w = box.maxWidth, h = box.maxHeight;
-                          return Center(
-                            child: SizedBox(
-                              width: w < 200 ? w : (w ~/ 200) * 200.0,
-                              height: h < 100 ? h : (h ~/ 100) * 100.0,
-                              child: website(),
-                            ),
-                          );
-                        },
-                      )
-                    : website(),
-              ),
+              Expanded(child: workspace(content, bar, start)),
+              if (!upper) dock(),
             ],
           ),
         ),

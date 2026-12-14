@@ -129,6 +129,12 @@ extension Panels on BrowserState {
         update,
         p.private ? 'Dark' : 'System',
       ),
+      fontEntry(update),
+      ListTile(
+        leading: const Icon(Icons.tune_rounded),
+        title: const Text('Browsing controls'),
+        onTap: controls,
+      ),
       ListTile(title: const Text('Customize homepage'), onTap: customize),
       if (!p.private) ...[
         ListTile(
@@ -152,12 +158,13 @@ extension Panels on BrowserState {
           'Performance',
         ], update),
       ],
-      option('layout', 'Tab layout', ['Grid', 'Compact'], update),
+      option('layout', 'Tab layout', ['Grid', 'List', 'Stacked'], update),
       option('engine', 'Search engine', engines.keys.toList(), update),
       option('nav', 'Second navigation button', [
         'Forward',
         'Bookmarks',
         'New tab',
+        'Split view',
       ], update),
       if (!p.private)
         toggle('restore', 'Restore tabs on startup', update, true),
@@ -169,8 +176,29 @@ extension Panels on BrowserState {
           title: const Text('Bookmarks and history backup'),
           onTap: backup,
         ),
-        ListTile(title: const Text('Check for updates'), onTap: updates),
+        SwitchListTile(
+          title: const Text('Automatic updates'),
+          subtitle: const Text(
+            'Check GitHub every 6 hours while open. Download on unmetered networks. Android may ask for approval.',
+          ),
+          value: p.flag('autoUpdate', true),
+          onChanged: (v) {
+            p.data['autoUpdate'] = v;
+            update();
+          },
+        ),
+        ListTile(
+          leading: const Icon(Icons.system_update_rounded),
+          title: const Text('Check for updates'),
+          onTap: updates,
+        ),
       ],
+      ListTile(
+        leading: const Icon(Icons.auto_awesome_outlined),
+        title: const Text('What’s new'),
+        trailing: const Text(releaseVersion),
+        onTap: whatsNew,
+      ),
       ListTile(
         title: const Text('About Adaptation'),
         trailing: const Icon(Icons.chevron_right_rounded),
@@ -180,7 +208,7 @@ extension Panels on BrowserState {
           showAboutDialog(
             context: context,
             applicationName: 'Adaptation',
-            applicationVersion: version ?? '1.0.0.0',
+            applicationVersion: version ?? releaseVersion,
             applicationIcon: const CustomPaint(
               size: Size.square(44),
               painter: Mark(),
@@ -195,6 +223,7 @@ extension Panels on BrowserState {
     'Customize homepage',
     (update) => [
       option('mode', 'Homepage mode', modes, update),
+      fontEntry(update),
       ListTile(title: const Text('Wallpaper and colors'), onTap: wallpaper),
       toggle('showWall', 'Show wallpaper above search', update),
       if (p.mode == 'Custom')
@@ -347,6 +376,32 @@ extension Panels on BrowserState {
   void grid() => panel(
     'Tabs',
     (update) => [
+      SegmentedButton<String>(
+        showSelectedIcon: false,
+        segments: const [
+          ButtonSegment(
+            value: 'Grid',
+            label: Text('Grid'),
+            icon: Icon(Icons.grid_view_rounded),
+          ),
+          ButtonSegment(
+            value: 'List',
+            label: Text('List'),
+            icon: Icon(Icons.view_list_outlined),
+          ),
+          ButtonSegment(
+            value: 'Stacked',
+            label: Text('Stacked'),
+            icon: Icon(Icons.layers_outlined),
+          ),
+        ],
+        selected: {p.data['layout'] ?? 'Grid'},
+        onSelectionChanged: (v) {
+          p.data['layout'] = v.first;
+          update();
+        },
+      ),
+      const SizedBox(height: 10),
       Wrap(
         spacing: 8,
         children: [
@@ -368,72 +423,10 @@ extension Panels on BrowserState {
             ),
         ],
       ),
+      ...suggestions(update),
       for (final group in p.tabs.map((t) => t.group).toSet()) ...[
         ListTile(title: Text(group)),
-        GridView.extent(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          maxCrossAxisExtent: p.data['layout'] == 'Compact' ? 1000 : 260,
-          mainAxisExtent: p.data['layout'] == 'Compact' ? 118 : 154,
-          children: [
-            for (final t in p.tabs.where((e) => e.group == group))
-              Card(
-                color: t == tab ? palette.primaryContainer : null,
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: () {
-                    Navigator.pop(context);
-                    switchTo(() => p.index = p.tabs.indexOf(t));
-                  },
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          IconButton(
-                            tooltip: 'Move to group',
-                            onPressed: () async {
-                              final name = await input('Tab group', t.group);
-                              if (name != null && name.isNotEmpty) {
-                                t.group = name;
-                                update();
-                              }
-                            },
-                            icon: const Icon(Icons.folder_outlined),
-                          ),
-                          const Spacer(),
-                          IconButton(
-                            tooltip: 'Close tab',
-                            onPressed: () {
-                              switchTo(() => p.remove(p.tabs.indexOf(t)));
-                              update();
-                            },
-                            icon: const Icon(Icons.close),
-                          ),
-                        ],
-                      ),
-                      if (p.data['layout'] != 'Compact')
-                        Icon(
-                          t.url.isEmpty ? Icons.home_outlined : Icons.public,
-                          size: 30,
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Text(
-                          t.url.isEmpty
-                              ? 'New tab'
-                              : t.title.isEmpty
-                              ? t.url
-                              : t.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
+        switcher(p.tabs.where((e) => e.group == group).toList(), update),
       ],
     ],
   );
@@ -442,6 +435,7 @@ extension Panels on BrowserState {
       'New tab',
       if (!p.private) 'Private window',
       if (tab.url.isNotEmpty) ...[
+        companion == null ? 'Split view' : 'Exit split view',
         'Bookmark page',
         'Share page',
         if (!p.private) 'Share article for analysis',
@@ -455,7 +449,11 @@ extension Panels on BrowserState {
       'Privacy',
       'Settings',
     ]);
+    if (choice != null) recordUse(choice);
     switch (choice) {
+      case 'Split view':
+      case 'Exit split view':
+        await splitPrompt();
       case 'New tab':
         switchTo(() => p.add());
       case 'Private window':
@@ -570,27 +568,57 @@ extension Panels on BrowserState {
     }
   }
 
-  Future<void> updates() async {
-    if (updating) return;
+  Future<void> updates({bool automatic = false}) async {
+    if (updating || p.private) return;
     updating = true;
     try {
+      final version = await device.invokeMethod<String>('version');
+      if (version == null) return;
+      if (automatic) {
+        p.data['lastCheck'] = DateTime.now().millisecondsSinceEpoch;
+        save();
+      }
       final release = await latest();
+      if (!mounted || !foreground || automatic && !p.flag('autoUpdate', true))
+        return;
       final tag = release['tag_name'];
-      final version = await native('version');
+      if (release['draft'] != false || release['prerelease'] != false) return;
+      p.data['lastCheck'] = DateTime.now().millisecondsSinceEpoch;
+      save();
       if (!newer(tag, version)) {
-        toast('Already up to date');
+        if (!automatic) toast('Already up to date');
         return;
       }
-      if (await choose('$tag\n${release['body'] ?? ''}', [
-            'Verify and save APK',
-            'Cancel',
-          ]) ==
-          'Verify and save APK') {
-        toast('Checking APK integrity...');
-        await verifiedDownload(release);
+      if (automatic && !p.mayDownloadUpdate) {
+        toast('Update $tag available in Settings');
+        return;
       }
+      if (!automatic &&
+          await choose('$tag\n${release['body'] ?? ''}', [
+                'Update now',
+                'Later',
+              ]) !=
+              'Update now')
+        return;
+      if (!mounted || !foreground) return;
+      if (await device.invokeMethod<bool>('canInstall') != true) {
+        if (!mounted || !foreground) return;
+        final result = await choose(
+          'Adaptation $tag is available. Android needs permission to install updates from this app. After allowing it, tap Check for updates.',
+          ['Open Android settings', 'Later'],
+        );
+        if (result == 'Open Android settings') await native('installSettings');
+        return;
+      }
+      if (!mounted || !foreground || automatic && !p.mayDownloadUpdate) return;
+      toast('Downloading and verifying $tag');
+      await verifiedDownload(
+        release,
+        canInstall: () =>
+            mounted && foreground && (!automatic || p.mayDownloadUpdate),
+      );
     } catch (_) {
-      toast('Release unavailable or integrity check failed.');
+      if (!automatic) toast('Update unavailable or verification failed.');
     } finally {
       updating = false;
     }

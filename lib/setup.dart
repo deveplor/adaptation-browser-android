@@ -274,7 +274,7 @@ class _FirstSetupState extends State<FirstSetup> {
             ],
           ),
           choices('Theme', 'theme', ['System', 'Light', 'Dark', 'AMOLED']),
-          choices('Tab layout', 'layout', ['Grid', 'Compact']),
+          choices('Tab layout', 'layout', ['Grid', 'List', 'Stacked']),
         ];
       case 2:
         final level = d['privacyLevel'] ?? 'Balanced';

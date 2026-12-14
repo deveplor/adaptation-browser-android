@@ -35,6 +35,23 @@ extension Home on BrowserState {
   int get total =>
       p.map('counts').values.fold<int>(0, (a, b) => a + (b as int));
   Widget homepage() {
+    final family = homeFamily(p);
+    if (family == null) return homeContent();
+    final theme = Theme.of(context);
+    final text = theme.textTheme.apply(fontFamily: family);
+    return Theme(
+      data: theme.copyWith(
+        textTheme: text,
+        primaryTextTheme: theme.primaryTextTheme.apply(fontFamily: family),
+      ),
+      child: DefaultTextStyle.merge(
+        style: TextStyle(fontFamily: family),
+        child: Builder(builder: (ctx) => homeContent()),
+      ),
+    );
+  }
+
+  Widget homeContent() {
     final hour = DateTime.now().hour;
     final greeting = hour >= 17 ? 'Good evening.' : 'Welcome back.';
     final mode = p.mode;
@@ -133,10 +150,11 @@ extension Home on BrowserState {
                           fit: BoxFit.scaleDown,
                           child: Text(
                             branded ? 'Adaptation' : greeting,
-                            style: const TextStyle(
+                            style: TextStyle(
+                              fontFamily: homeFamily(p),
                               fontSize: 44,
-                              letterSpacing: -1.9,
-                              height: 1.18,
+                              letterSpacing: homeFamily(p) == null ? -1.9 : 0,
+                              height: 1.42,
                               fontWeight: FontWeight.w500,
                             ),
                           ),
@@ -198,7 +216,8 @@ extension Home on BrowserState {
                         children: [
                           Text(
                             'Discover',
-                            style: Theme.of(context).textTheme.titleMedium,
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(fontFamily: homeFamily(p)),
                           ),
                           const Spacer(),
                           IconButton(
@@ -423,6 +442,7 @@ extension Home on BrowserState {
               child: Text(
                 story.title,
                 style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                  fontFamily: homeFamily(p),
                   fontSize: 20,
                   height: 1.25,
                   fontWeight: FontWeight.w600,
@@ -437,7 +457,9 @@ extension Home on BrowserState {
                     child: Text(
                       story.source,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelMedium,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        fontFamily: homeFamily(p),
+                      ),
                     ),
                   ),
                   IconButton(
@@ -480,6 +502,7 @@ extension Home on BrowserState {
       'Google' => const Text(
         'G',
         style: TextStyle(
+          fontFamily: 'Roboto',
           fontSize: 24,
           fontWeight: FontWeight.bold,
           color: Color(0xff4285f4),
@@ -530,7 +553,7 @@ extension Home on BrowserState {
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 13),
+              style: TextStyle(fontFamily: homeFamily(p), fontSize: 13),
             ),
           ],
         ),

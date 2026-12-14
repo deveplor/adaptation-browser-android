@@ -1,6 +1,6 @@
 name: browser
 description: Adaptation for Android
-version: 1.0.2+5
+version: 1.1.0+6
 publish_to: none
 environment:
   sdk: '>=3.10.0 <4.0.0'
@@ -20,3 +20,28 @@ flutter:
   uses-material-design: true
   assets:
     - assets/trackers.txt
+    - assets/fonts/arimo-OFL.txt
+    - assets/fonts/tinos-OFL.txt
+    - assets/fonts/dancingscript-OFL.txt
+    - assets/fonts/pacifico-OFL.txt
+    - assets/fonts/playfairdisplay-OFL.txt
+    - assets/fonts/outfit-OFL.txt
+  fonts:
+    - family: Arimo
+      fonts:
+        - asset: assets/fonts/arimo.ttf
+    - family: Tinos
+      fonts:
+        - asset: assets/fonts/tinos.ttf
+    - family: DancingScript
+      fonts:
+        - asset: assets/fonts/dancingscript.ttf
+    - family: Pacifico
+      fonts:
+        - asset: assets/fonts/pacifico.ttf
+    - family: PlayfairDisplay
+      fonts:
+        - asset: assets/fonts/playfairdisplay.ttf
+    - family: Outfit
+      fonts:
+        - asset: assets/fonts/outfit.ttf

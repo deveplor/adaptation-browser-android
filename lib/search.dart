@@ -201,9 +201,17 @@ extension SearchEntry on BrowserState {
         onTap: () => openSearch(),
         child: Row(
           children: [
-            const SizedBox(
-              width: 42,
-              child: Icon(Icons.search_rounded, size: 21),
+            SizedBox(
+              width: p.private
+                  ? 48
+                  : (MediaQuery.sizeOf(context).width - 306).clamp(42.0, 96.0),
+              child: const Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: EdgeInsets.only(left: 12),
+                  child: Icon(Icons.search_rounded, size: 21),
+                ),
+              ),
             ),
             Expanded(
               child: ConstrainedBox(
